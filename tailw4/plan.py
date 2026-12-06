@@ -280,17 +280,25 @@ class Planner:
                          ["bash", "-c", f"mkdir -p {shlex.quote(str(self.calib))} && echo '{{\"inline_slope_seconds_per_token\": "
                           f"{float(c.downstream_slope)}, \"source\": \"config\"}}' > {shlex.quote(str(self.slope_file))}"]))
 
-        # Static Tail-W4 policy (revision 0 of the same calibration the online watcher starts from).
+        # Static Tail-W4 policy = revision 0 of the online watcher, written by the watcher itself (watch-ema
+        # --initialize-only on an empty scratch run dir) with the same arguments the online arms pass, so the static
+        # and online arms start from byte-identical policies (same switch floor, same prompt grid).
         o = c.online
-        build = self.py("-m", "verl.experimental.precision_scheduler.cli", "build-policy",
-                        "--batch", self.per_replica_requests, "--cap", r.response_cap, "--prompt-max", r.prompt_cap,
-                        "--bf-trace", self.bf_trace, "--w4-cont-trace", self.w4_trace, "--heatmap", heat / "heatmap.json",
-                        "--calibration-requests", o.calibration_requests, "--update", o.update, "--rho", o.rho,
-                        "--prior-weight", o.prior_weight, "--max-step-tokens", o.max_step_tokens,
-                        "--output", self.calib / "policy_static.json")
+        build = self.py("-m", "verl.experimental.precision_scheduler.cli", "watch-ema", "--initialize-only",
+                        "--run-dir", self.calib / "static_init", "--policy", self.calib / "policy_static.json",
+                        "--steps", 1, *self.watcher_args())
         slope_arg = f"--downstream-slope $({shlex.quote(self.p.python)} -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"inline_slope_seconds_per_token\"])' {shlex.quote(str(self.slope_file))})"
         self.add(Job("calibrate/policy", "calibrate", ["bash", "-c", shlex.join(build) + " " + slope_arg],
                      env=self.base_env(), deps=["calibrate/heatmap", "calibrate/tail_w4", "calibrate/slope_probe"], timed=True))
+
+    def watcher_args(self) -> list:
+        """Policy-building arguments shared by the static policy and every online arm's watcher."""
+        r, o = self.exp.rollout, self.exp.calibration.online
+        return ["--batch", self.per_replica_requests, "--cap", r.response_cap, "--prompt-max", r.prompt_cap,
+                "--bf-trace", self.bf_trace, "--w4-cont-trace", self.w4_trace,
+                "--heatmap", self.calib / "heatmap" / "heatmap.json",
+                "--calibration-requests", o.calibration_requests, "--update", o.update, "--rho", o.rho,
+                "--prior-weight", o.prior_weight, "--max-step-tokens", o.max_step_tokens]
 
     # runs ----------------------------------------------------------------------
     @property
@@ -338,7 +346,7 @@ class Planner:
                                 "W4_CONT_TRACE": str(self.w4_trace), "HEATMAP": str(self.calib / "heatmap" / "heatmap.json"),
                                 "EMA_UPDATE": o.update, "EMA_PRIOR_WEIGHT": str(o.prior_weight), "EMA_RHO": str(o.rho),
                                 "EMA_MAX_STEP_TOKENS": str(o.max_step_tokens),
-                                "WATCHER_EXTRA_ARGS": f"--calibration-requests {o.calibration_requests}"})
+                                "WATCHER_EXTRA_ARGS": f"--calibration-requests {o.calibration_requests} --prompt-max {e.rollout.prompt_cap}"})
                     slope = (f"DOWNSTREAM_SLOPE=$({shlex.quote(self.p.python)} -c 'import json,sys; print(json.load(open(sys.argv[1]))"
                              f"[\"inline_slope_seconds_per_token\"])' {shlex.quote(str(self.slope_file))})")
                     cmd = ["bash", "-c", f"export {slope} && exec bash {shlex.quote(str(self.p.ps / 'recipes' / 'continuous_ema.sh'))} "
