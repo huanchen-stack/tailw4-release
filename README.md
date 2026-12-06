@@ -3,6 +3,8 @@
 Single entry point for running **Tail-W4** RL experiments (rollout precision scheduling: BF16 prefix, INT4 tail) end to end on NVIDIA Ampere (A100) and Hopper (H100) GPUs.
 
 > Running this repository with an automated coding agent? Start with [`AGENT.md`](AGENT.md).
+>
+> What Tail-W4 changes in verl and vLLM, where, and why: [`docs/CHANGES.md`](docs/CHANGES.md). Fork branches: [huanchen-stack/verl @ tailw4-release](https://github.com/huanchen-stack/verl/tree/tailw4-release), [huanchen-stack/vllm @ tailw4-release](https://github.com/huanchen-stack/vllm/tree/tailw4-release) (the `third_party/` submodules pin a tested commit of these branches).
 
 ---
 
