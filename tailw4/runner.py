@@ -111,7 +111,7 @@ class Runner:
                 pending.remove(job)
                 _log(f"START {job.name}" + (f" on GPU {','.join(held)}" if held else "") + f"; log: {job.log}")
             if running:
-                time.sleep(5)
+                time.sleep(1)
             elif pending:  # nothing running, nothing launchable
                 blocked = [j.name for j in pending]
                 _log(f"blocked: {blocked}")

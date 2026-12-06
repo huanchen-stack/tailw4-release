@@ -101,6 +101,7 @@ class Planner:
 
     # ------------------------------------------------------------------ plan
     def build(self) -> list[Job]:
+        self.jobs = []
         self.plan_data()
         self.plan_start_adapter()
         if self.exp.needs_calibration:
@@ -135,9 +136,13 @@ class Planner:
         marker = out / ".complete"
         if d.train == "gsm8k":
             cmd = self.py(data / "prepare_gsm8k.py", "--hf", "openai/gsm8k", "--hf-limit", d.train_rows, "--output-dir", out,
-                          "--tokenizer", self.model_id, "--train-size", d.train_rows - 32, "--test-size", 32)
+                          "--tokenizer", self.model_id, "--train-size", d.train_rows, "--test-size", 32)
+            # test.parquet here is only the recipe's (unused, test_freq=-1) val file; held-out eval is data/eval
         elif d.train == "bigmath":
-            cmd = self.py(data / "prepare_bigmath.py", "splits", "--output-dir", out, "--train-size", d.train_rows)
+            fetch = ("from huggingface_hub import snapshot_download; snapshot_download('open-r1/Big-Math-RL-Verified-Processed', "
+                     "repo_type='dataset', revision='c79efbb6d3b75e3a2bcc27a5c569119918132345', allow_patterns=['level_3_4_5/*'])")
+            cmd = ["bash", "-c", shlex.join(self.py("-c", fetch)) + " && " +
+                   shlex.join(self.py(data / "prepare_bigmath.py", "splits", "--output-dir", out, "--train-size", d.train_rows))]
         elif d.train == "eurus":
             # train.parquet = rows [0, train_rows); test.parquet = 32 rows right after (only so the recipe's val file exists)
             cmd = ["bash", "-c", " && ".join([
