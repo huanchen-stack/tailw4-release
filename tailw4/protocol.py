@@ -95,5 +95,25 @@ def check_runs(exp: Experiment, planner: Planner) -> tuple[list[dict], list[str]
                 diff = {k: (reference[k], cfg.get(k)) for k in MUST_MATCH if cfg.get(k) != reference[k]}
                 if diff:
                     violations.append(f"{arm.name}/seed{seed}: differs from the first run in {diff}")
+            row["efficiency_records"] = efficiency_records(arm, d, exp.name, cfg)
+            missing = [k for k, v in row["efficiency_records"].items() if v is None]
+            if row["complete"] and missing:
+                violations.append(f"{arm.name}/seed{seed}: missing efficiency records {missing}")
             runs.append(row)
     return runs, violations
+
+
+def efficiency_records(arm, d: Path, project: str, cfg: dict) -> dict:
+    """Both tracks keep the same efficiency data (accuracy runs are timed exactly like efficiency runs): per-step
+    metrics incl. timing, per-request lifetimes (when each request switched precision), and for the online arm the
+    policy-update history (one line per EMA update, so policy drift with the length distribution is visible)."""
+    metrics = d / "metrics" / project / f"{cfg.get('experiment_name', d.parent.name + '_' + d.name)}.jsonl"
+    if not metrics.exists():
+        found = sorted((d / "metrics").glob("*/*.jsonl")) if (d / "metrics").exists() else []
+        metrics = found[0] if found else None
+    trace = d / "traces" / "request_lifetimes_replica000_node000.jsonl"
+    rec = {"step_metrics": str(metrics) if metrics else None, "request_trace": str(trace) if trace.exists() else None}
+    if arm.policy == "tail_w4_online":
+        hist = d / "online_ema_history.jsonl"
+        rec["policy_update_history"] = str(hist) if hist.exists() else None
+    return rec

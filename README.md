@@ -67,7 +67,7 @@ Re-running `./run.sh run ...` after any interruption automatically skips complet
 ## Experiment Catalog (`configs/`)
 
 **Accuracy** and **Efficiency** are intentionally decoupled into two separate tracks:
-- **`accuracy`** trains for full RL steps and evaluates held-out accuracy at selected checkpoints; it does **not** need to run on the same hardware as efficiency benchmarks.
+- **`accuracy`** trains for full RL steps and evaluates held-out accuracy at selected checkpoints; it does **not** need to run on the same hardware as efficiency benchmarks. Every accuracy run still records the same efficiency data as an efficiency run: per-step timing metrics, the per-request trace (when each request switched precision), and, for the online Tail-W4 arm, the policy-update history (`online_ema_history.jsonl`, one entry per update, showing how the policy follows the changing length distribution during training).
 - **`efficiency`** runs short full-step timing jobs (rollout + log-prob + update + weight sync) on a single homogeneous GPU type with no checkpointing or evals.
 
 | Config | Track | Model & Data | Seeds / Steps | Arms | Notes |
@@ -113,7 +113,7 @@ Every `./run.sh run <config>` executes up to six stages in dependency order:
 
 - **Preflight**: Refuses to start if `tailw4-release`, `third_party/verl`, or `third_party/vllm` has uncommitted tracked changes (unless `--allow-dirty`), or if `--gpus` mixes GPU models.
 - **Immutable config per experiment name**: Once `work/experiments/<name>/config.resolved.json` exists, changing any config value under the same `name` is rejected (pick a new `name` instead).
-- **Post-run audit (`./run.sh check`)**: Reads back each run's own `run_config.json` and flags any mismatch across arms in `model_key`, `model_path`, `steps`, `train_batch_size`, `rollout_n`, `requests_per_step`, `response_cap`, `prompt_cap`, `max_model_len`, `data_dir`, `actor_lr`, `use_kl_loss`, `lora_rank`, seed, policy, or low-precision checkpoint, as well as any missing or incomplete run.
+- **Post-run audit (`./run.sh check`)**: Reads back each run's own `run_config.json` and flags any mismatch across arms in `model_key`, `model_path`, `steps`, `train_batch_size`, `rollout_n`, `requests_per_step`, `response_cap`, `prompt_cap`, `max_model_len`, `data_dir`, `actor_lr`, `use_kl_loss`, `lora_rank`, seed, policy, or low-precision checkpoint, as well as any missing or incomplete run, and any completed run missing its efficiency records (step metrics, request trace, and the policy-update history for online Tail-W4 arms; on both tracks).
 - **Preparation time accounting**: Calibration wall-clock time is logged in `calib/timing.json` and linked into `manifest.json`.
 
 ---
@@ -124,7 +124,7 @@ Each experiment writes all artifacts under `work/experiments/<name>/`:
 
 - `config.yaml`, `config.resolved.json`, `preflight.json` — exact resolved config and hardware/git metadata.
 - `calib/` — calibration traces, TPOT heatmap, initial policy, and `timing.json`.
-- `runs/` — raw per-arm, per-seed training outputs (`run_config.json`, `COMPLETE`/`FAILED` markers, metrics, checkpoints).
+- `runs/` — raw per-arm, per-seed training outputs (`run_config.json`, `COMPLETE`/`FAILED` markers, per-step metrics, request traces, `online_ema_history.jsonl` for online Tail-W4 arms, checkpoints). `manifest.json` lists these paths per run under `efficiency_records`.
 - `eval/` — raw held-out checkpoint evaluation outputs (`accuracy` track).
 - `logs/` — one log file per job.
 - `manifest.json` — complete machine-readable record of git commits, GPUs, job status/durations, per-run configs, and protocol violations.
