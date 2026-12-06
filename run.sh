@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# run.sh -- the one entry point:  ./run.sh {plan|run|check} configs/<experiment>.yaml [--gpus 0,1] [--set key=value ...]
+# See README.md. Uses .venv from setup.sh; data and results go to $TAILW4_WORK (default ./work).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="${TAILW4_PYTHON:-$ROOT/.venv/bin/python}"
+[[ -x "$PY" ]] || { echo "run.sh: $PY not found; run ./setup.sh first (or set TAILW4_PYTHON)" >&2; exit 1; }
+export TAILW4_PYTHON="$PY" PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m tailw4 "$@"

@@ -1,0 +1,15 @@
+# Accuracy track on harder math: Qwen3.5-9B on a Big-Math difficulty band, held-out = its validation split.
+name: acc_q9b_bigmath
+track: accuracy
+model: qwen3_5_9b
+data: {train: bigmath, train_rows: 4096, eval: bigmath}
+seeds: [42, 43]
+gpus_per_run: 1
+rollout: {prompts_per_step: 16, n: 4, response_cap: 24576, prompt_cap: 2048}
+train: {steps: 100, save_every: 50, lr: 1.0e-6}
+calibration: {rollout_steps: 8, batch: 32, downstream_slope: auto}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: tail_w4, policy: tail_w4_online}
+  - {name: uniform_w4, policy: uniform_w4}
+eval: {steps: [0, 50, 100], max_response_tokens: 24576}

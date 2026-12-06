@@ -1,0 +1,18 @@
+# Efficiency track: full RL step wall clock (rollout + log-prob + update + weight sync) on ONE GPU type.
+# No checkpoints, no eval. Calibration wall clock is recorded separately (calib/timing.json) so it can be charged.
+# The uniform-W8 arm is the low-risk alternative reviewers asked about: same engine, W8A16 weights in the low slot.
+name: eff_q4b_gsm8k
+track: efficiency
+model: qwen3_5_4b
+data: {train: gsm8k, train_rows: 2048, eval: gsm8k_test}
+seeds: [42, 43]
+gpus_per_run: 1
+rollout: {prompts_per_step: 16, n: 4, response_cap: 24576, prompt_cap: 2048}
+train: {steps: 16}
+calibration: {rollout_steps: 8, batch: 32, downstream_slope: auto}
+arms:
+  - {name: bf16, policy: bf16, label: "same dual-precision engine, never switches (fair baseline)"}
+  - {name: bf16_plain, policy: bf16_plain, label: "stock vLLM LoRA path (reference only)"}
+  - {name: uniform_w4, policy: uniform_w4}
+  - {name: uniform_w8, policy: uniform_w4, low_precision: w8a16}
+  - {name: tail_w4, policy: tail_w4_online}

@@ -1,0 +1,21 @@
+# Smoke test: every stage and the three main arms on a tiny budget (~1 GPU-hour on one A100/H100).
+# Run this first on a new machine. Numbers from it mean nothing.
+name: smoke
+track: accuracy
+model: qwen3_5_4b
+data: {train: gsm8k, train_rows: 96, eval: gsm8k_test, eval_rows: 16}
+seeds: [42]
+rollout: {prompts_per_step: 2, n: 2, response_cap: 2048, prompt_cap: 1024}
+train: {steps: 2, save_every: 2, timeout: 2h}
+calibration:
+  rollout_steps: 1
+  batch: 8
+  heatmap_batch_sizes: [1, 4]
+  heatmap_seq_lens: [1024, 2048]
+  downstream_slope: 0.0005
+  online: {calibration_requests: 8}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: uniform_w4, policy: uniform_w4}
+  - {name: tail_w4, policy: tail_w4_online}
+eval: {steps: [0, 2], max_response_tokens: 2048}

@@ -1,0 +1,8 @@
+[submodule "third_party/verl"]
+	path = third_party/verl
+	url = https://github.com/huanchen-stack/verl.git
+	branch = tailw4-release
+[submodule "third_party/vllm"]
+	path = third_party/vllm
+	url = https://github.com/huanchen-stack/vllm.git
+	branch = tailw4-release
