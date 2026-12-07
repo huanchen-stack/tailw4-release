@@ -30,6 +30,8 @@ say "python env: .venv (CPython 3.12)"
 PY="$ROOT/.venv/bin/python"
 export UV_PYTHON="$PY" VIRTUAL_ENV="$ROOT/.venv"
 uv pip install --index-url https://download.pytorch.org/whl/cu130 "torch==2.11.0" "torchvision==0.26.0" "torchaudio==2.11.0"
+# Build tools for the --no-build-isolation installs below (vLLM, transformer-engine, flash-attn); same list vLLM pins.
+uv pip install -r third_party/vllm/requirements/build/cuda.txt
 # vLLM fork: Python-only changes on top of upstream 6bdabbad, so the upstream precompiled kernels for that commit apply.
 VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_COMMIT=6bdabbad5bce747865fd3a249658518a4269cc22 \
   uv pip install --no-build-isolation -e third_party/vllm

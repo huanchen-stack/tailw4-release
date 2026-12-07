@@ -22,7 +22,8 @@ def _log(msg: str) -> None:
 
 
 class Runner:
-    def __init__(self, jobs: list[Job], gpus: list[str], run_gpu: Path, timing_file: Path, dry_run: bool = False):
+    def __init__(self, jobs: list[Job], gpus: list[str], run_gpu: Path, timing_file: Path, dry_run: bool = False,
+                 timeline_file: Path | None = None):
         self.jobs = {j.name: j for j in jobs}
         if len(self.jobs) != len(jobs):
             raise ValueError("duplicate job names")
@@ -33,6 +34,16 @@ class Runner:
             if j.gpus > len(gpus) and not dry_run:
                 raise ValueError(f"{j.name} needs {j.gpus} GPUs, only {len(gpus)} given (--gpus)")
         self.gpus, self.run_gpu, self.timing_file, self.dry_run = gpus, run_gpu, timing_file, dry_run
+        # One JSON line per finished/failed/skipped job (wall-clock start/end, GPUs held): what happened when.
+        self.timeline_file = timeline_file
+
+    def _timeline(self, job: Job, event: str, t0: float | None, t1: float, gpus: list[str], rc: int | None) -> None:
+        if self.timeline_file is None:
+            return
+        self.timeline_file.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"job": job.name, "stage": job.stage, "event": event, "start": t0, "end": t1, "gpus": gpus, "rc": rc}
+        with open(self.timeline_file, "a") as f:
+            f.write(json.dumps(rec) + "\n")
 
     def is_done(self, job: Job) -> bool:
         return job.done is not None and job.done.exists()
@@ -84,6 +95,7 @@ class Runner:
                 free.extend(held)
                 job = self.jobs[name]
                 elapsed = time.time() - t0
+                self._timeline(job, "done" if rc == 0 else "failed", t0, t0 + elapsed, held, rc)
                 if rc == 0:
                     job.done.parent.mkdir(parents=True, exist_ok=True)
                     job.done.write_text(json.dumps({"seconds": round(elapsed, 1), "gpus": held, "finished": time.time()}) + "\n")
@@ -99,6 +111,7 @@ class Runner:
                 if any(d in failed for d in job.deps):
                     pending.remove(job)
                     failed.add(job.name)
+                    self._timeline(job, "skipped", None, time.time(), [], None)
                     _log(f"SKIP  {job.name} (a dependency failed)")
             # launch everything ready that fits
             for job in list(pending):

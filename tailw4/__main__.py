@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         for j in selected:
             j.deps = [d for d in j.deps if d in names]
         jobs = selected
-    rc = Runner(jobs, gpus, run_gpu, out / "calib" / "timing.json").run()
+    rc = Runner(jobs, gpus, run_gpu, out / "calib" / "timing.json", timeline_file=out / "timeline.jsonl").run()
     write_manifest(exp, planner, gpus, facts)
     return rc
 
@@ -125,6 +125,7 @@ def write_manifest(exp, planner: Planner, gpus, facts) -> int:
         "experiment": exp.name, "track": exp.track, "config_digest": exp.digest(),
         "preflight": facts or (json.loads((planner.out / "preflight.json").read_text()) if (planner.out / "preflight.json").exists() else None),
         "calibration_seconds": json.loads(timing.read_text()) if timing.exists() else None,
+        "timeline": str(planner.out / "timeline.jsonl"),
         "jobs": jobs, "runs": runs, "protocol_violations": violations,
         "written": time.time(),
     }

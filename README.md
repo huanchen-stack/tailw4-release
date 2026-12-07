@@ -129,6 +129,7 @@ Each experiment writes all artifacts under `work/experiments/<name>/`:
 - `runs/` — raw per-arm, per-seed training outputs (`run_config.json`, `COMPLETE`/`FAILED` markers, per-step metrics, request traces, `online_ema_history.jsonl` for online Tail-W4 arms, checkpoints). `manifest.json` lists these paths per run under `efficiency_records`.
 - `eval/` — raw held-out checkpoint evaluation outputs (`accuracy` track).
 - `logs/` — one log file per job.
+- `timeline.jsonl` — one line per job (start/end wall-clock time, GPUs held, done/failed/skipped): what ran when, on which GPU.
 - `manifest.json` — complete machine-readable record of git commits, GPUs, job status/durations, per-run configs, and protocol violations.
 
 This repository intentionally produces **raw run outputs and `manifest.json` only**; cross-arm aggregation and paper tables are generated separately from the returned experiment directory.
