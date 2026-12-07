@@ -76,7 +76,10 @@ class Planner:
         return [self.p.python, *map(str, args)]
 
     def base_env(self) -> dict[str, str]:
-        return {"PYTHON_BIN": self.p.python, "PYTHONPATH": f"{self.p.vllm}:{self.p.verl}", "VLLM_USE_FLASHINFER_SAMPLER": "0"}
+        # TRAINER here, not only in trainer_env: every recipe that builds a trainer (calibration rollouts, slope probe,
+        # start adapter, runs) must use the configured engine; the scripts' own default is megatron.
+        return {"PYTHON_BIN": self.p.python, "PYTHONPATH": f"{self.p.vllm}:{self.p.verl}", "VLLM_USE_FLASHINFER_SAMPLER": "0",
+                "TRAINER": self.exp.train.backend}
 
     def model_env(self) -> dict[str, str]:
         env = {"MODEL_KEY": self.exp.model.key}
