@@ -45,7 +45,7 @@ uv pip install -r third_party/vllm/requirements/build/cuda.txt
 # vLLM fork: Python-only changes on top of upstream 6bdabbad, so the upstream precompiled kernels for that commit apply.
 # A fresh clone of the fork has no upstream tags, so setuptools-scm would call it 0.1.dev...; verl refuses that version.
 # Pin the version to the upstream release line the fork is based on (v0.22.1rc0 + fork commits).
-export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_VLLM="0.22.1rc1.dev0+tailw4.g$(git -C third_party/vllm rev-parse --short=9 HEAD)"
+export VLLM_VERSION_OVERRIDE="0.22.1rc1.dev0+tailw4.g$(git -C third_party/vllm rev-parse --short=9 HEAD)"
 VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_COMMIT=6bdabbad5bce747865fd3a249658518a4269cc22 \
   uv pip install --no-build-isolation -e third_party/vllm
 uv pip install -r env/requirements.lock.txt
