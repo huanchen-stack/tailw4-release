@@ -10,7 +10,6 @@ anthropic==0.109.1
 antlr4-python3-runtime==4.9.3
 anyio==4.13.0
 apache-tvm-ffi==0.1.9
-apex==0.1
 astor==0.8.1
 attrs==26.1.0
 av==17.1.0

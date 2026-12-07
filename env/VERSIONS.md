@@ -21,3 +21,5 @@ microsoft/Phi-4-mini-reasoning + its GPTQ W4A16 shadow (see third_party/verl/exa
 
 The original environment was built on an RTX PRO 6000 (Blackwell, sm120) with a locally built Transformer Engine.
 On A100 / H100 the same versions install from wheels; the first GPU round confirms it.
+
+- `apex` (NVIDIA, built from source on the original box) is not in the lock: nothing in the main path imports it, and Megatron-Core/Transformer-Engine fall back without it.
