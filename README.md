@@ -12,6 +12,7 @@ Single entry point for running **Tail-W4** RL experiments (rollout precision sch
 
 - **Hardware**: Linux machine with NVIDIA **A100 (`sm80`)** or **H100 (`sm90`)** GPUs. Every `--gpus` list passed to a run must contain a **single GPU model** (mixed GPU types are rejected at preflight).
 - **Driver**: NVIDIA driver **>= 580** (required for CUDA 13 / `cu130` wheels).
+- **CUDA toolkit**: CUDA **13.0** `nvcc` + headers (transformer-engine and flash-attn are compiled, and flashinfer JIT-compiles at run time). `setup.sh` uses `$CUDA_HOME` (default `/usr/local/cuda`) and stops if it is not CUDA 13. Without root: `mamba create -n cuda130 -c nvidia -c conda-forge cuda-toolkit=13.0.3`, then `CUDA_HOME=<that env> ./setup.sh`.
 - **Tools**: `git`, [`uv`](https://docs.astral.sh/uv/), and internet access to PyPI, PyTorch, GitHub, and Hugging Face (no root required).
 
 ---

@@ -5,5 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="${TAILW4_PYTHON:-$ROOT/.venv/bin/python}"
 [[ -x "$PY" ]] || { echo "run.sh: $PY not found; run ./setup.sh first (or set TAILW4_PYTHON)" >&2; exit 1; }
+# The CUDA 13 toolkit setup.sh built against (flashinfer JIT-compiles kernels with it at run time).
+if [[ -z "${CUDA_HOME:-}" && -f "$(dirname "$PY")/../tailw4_cuda_home" ]]; then CUDA_HOME="$(cat "$(dirname "$PY")/../tailw4_cuda_home")"; fi
+[[ -n "${CUDA_HOME:-}" ]] && export CUDA_HOME PATH="$CUDA_HOME/bin:$PATH"
 export TAILW4_PYTHON="$PY" PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 exec "$PY" -m tailw4 "$@"
