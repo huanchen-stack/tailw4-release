@@ -39,7 +39,6 @@ Run `./setup.sh` from the repository root:
 
 - If your target config includes a `uniform_w8` (`low_precision: w8a16`) arm — e.g. `configs/efficiency_qwen35_4b.yaml` — run `./setup.sh --with-quant` instead so `.venv-quant` is created.
 - **Success criterion**: the script finishes with `environment check OK`.
-- **If `flash-attn` fails due to build-time OOM**: retry once with `MAX_JOBS=8 ./setup.sh` (or `--with-quant`).
 - **If `setup.sh` stops with "need a CUDA 13 toolkit"**: this is an environment problem you may fix. Point `CUDA_HOME` at a CUDA 13.0 toolkit (no root: `mamba create -n cuda130 -c nvidia -c conda-forge cuda-toolkit=13.0.3`) and rerun `CUDA_HOME=<path> ./setup.sh`.
 - **If setup fails for any other reason**: stop immediately and report the last 50 lines of output. Do not alter dependency versions or skip failing packages.
 

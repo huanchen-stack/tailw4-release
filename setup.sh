@@ -21,7 +21,7 @@ cc=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | sort -u | tr '\n
 say "GPUs: $(nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c | tr '\n' ' ') (compute capability ${cc})"
 case " ${cc} " in *" 8.0 "*|*" 9.0 "*) ;; *) echo "WARNING: tested targets are sm80 (A100) and sm90 (H100); found ${cc}";; esac
 
-# CUDA 13 toolkit: transformer-engine and flash-attn compile against it, and vLLM's flashinfer JIT-compiles with it at run
+# CUDA 13 toolkit: transformer-engine compiles against it, and vLLM's flashinfer JIT-compiles with it at run
 # time. It must match torch's cu130. No root? mamba create -n cuda130 -c nvidia -c conda-forge cuda-toolkit=13.0.3
 # and then CUDA_HOME=<that env> ./setup.sh. run.sh re-exports the CUDA_HOME recorded here.
 CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
@@ -47,7 +47,7 @@ uv pip install --index-url https://download.pytorch.org/whl/cu130 "torch==2.11.0
 export CUDNN_PATH="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/nvidia/cudnn"
 [[ -f "$CUDNN_PATH/include/cudnn.h" ]] || die "cudnn.h not found under $CUDNN_PATH"
 echo "$CUDA_HOME" > .venv/tailw4_cuda_home
-# Build tools for the --no-build-isolation installs below (vLLM, transformer-engine, flash-attn); same list vLLM pins.
+# Build tools for the --no-build-isolation installs below (vLLM, transformer-engine); same list vLLM pins.
 uv pip install -r third_party/vllm/requirements/build/cuda.txt
 # vLLM fork: Python-only changes on top of upstream 6bdabbad, so the upstream precompiled kernels for that commit apply.
 VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_COMMIT=6bdabbad5bce747865fd3a249658518a4269cc22 \
@@ -58,8 +58,8 @@ uv pip install --extra-index-url https://flashinfer.ai/whl/cu130 "flashinfer-jit
 uv pip install --no-build-isolation "transformer-engine[pytorch]==2.16.1"
 uv pip install --no-deps "megatron-core @ git+https://github.com/NVIDIA/Megatron-LM.git@ba7b5ebce12af60627a80985792a1449ce45f46c" \
   "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" "megatron-bridge==0.5.2"
-# flash-attn: a prebuilt wheel for torch 2.11 / cu13 when one exists, otherwise a source build (~30-60 min).
-uv pip install --no-build-isolation "flash-attn==2.8.3" || die "flash-attn build failed (see above); MAX_JOBS=8 ./setup.sh retries with less memory"
+# No flash-attn package: verl only needs its padding helpers and falls back to a pure-PyTorch copy; vLLM ships its own
+# flash-attention kernels.
 uv pip install --no-deps -e third_party/verl
 
 if (( WITH_QUANT )); then
@@ -79,7 +79,7 @@ for mod, sub in (("vllm", "third_party/vllm"), ("verl", "third_party/verl")):
         bad.append(f"{mod} resolves to {m.__file__}, expected {root / sub}")
 import torch
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpus", torch.cuda.device_count())
-for mod in ("megatron.core", "megatron.bridge", "transformer_engine.pytorch", "flash_attn", "math_verify",
+for mod in ("megatron.core", "megatron.bridge", "transformer_engine.pytorch", "math_verify",
             "vllm.model_executor.dual_precision", "verl.experimental.precision_scheduler"):
     try:
         importlib.import_module(mod)
