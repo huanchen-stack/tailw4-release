@@ -11,6 +11,7 @@ method; nothing is silently skipped (a missing run is a violation, not an absent
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -60,6 +61,9 @@ def preflight(exp: Experiment, planner: Planner, gpus: list[str], allow_dirty: b
         if probe.returncode != 0:
             errors.append("train.backend=megatron but the Megatron stack is not installed: run ./setup.sh --megatron "
                           f"({probe.stderr.strip().splitlines()[-1] if probe.stderr.strip() else 'import failed'})")
+    free_gb = shutil.disk_usage("/tmp").free / 2**30  # Ray's session dir lives under /tmp (run_gpu.sh)
+    if free_gb < 10:
+        errors.append(f"/tmp has only {free_gb:.1f} GB free; Ray needs room for its session files (free up /tmp)")
     flagged = [g for g in hw if g["compute_cap"] not in SUPPORTED_CC]
     facts = {"code": code, "gpus": hw, "unsupported_compute_capability": [g["index"] for g in flagged]}
     return facts, errors
