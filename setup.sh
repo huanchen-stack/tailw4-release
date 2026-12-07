@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # setup.sh -- build the Python environment for tailw4 on an Ampere (A100) or Hopper (H100) Linux box.
 #
-#   ./setup.sh                 # .venv with torch / vLLM fork / verl fork / Megatron stack, then checks
+#   ./setup.sh                 # .venv with torch / vLLM fork / verl fork (FSDP trainer), then checks
 #   ./setup.sh --with-quant    # also .venv-quant (llm-compressor) for building the W8A16 control checkpoint
 #
-# Needs: NVIDIA driver >= 580 (CUDA 13 wheels), a CUDA 13.0 toolkit (nvcc; CUDA_HOME, default /usr/local/cuda), git, uv (https://docs.astral.sh/uv/), internet (PyPI, PyTorch,
-# GitHub, Hugging Face). No root. Re-running is safe. Versions are the ones the paper's runs used
+# Needs: NVIDIA driver >= 580 (CUDA 13 wheels), git, uv (https://docs.astral.sh/uv/), internet (PyPI, PyTorch,
+# GitHub, Hugging Face). No root, no CUDA toolkit, nothing compiled: every package is a prebuilt wheel. Re-running is safe. Versions are the ones the paper's runs used
 # (env/VERSIONS.md); env/requirements.lock.txt pins everything else.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cd "$ROOT"
@@ -21,18 +21,10 @@ cc=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | sort -u | tr '\n
 say "GPUs: $(nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c | tr '\n' ' ') (compute capability ${cc})"
 case " ${cc} " in *" 8.0 "*|*" 9.0 "*) ;; *) echo "WARNING: tested targets are sm80 (A100) and sm90 (H100); found ${cc}";; esac
 
-# CUDA 13 toolkit: transformer-engine compiles against it, and vLLM's flashinfer JIT-compiles with it at run
-# time. It must match torch's cu130. No root? mamba create -n cuda130 -c nvidia -c conda-forge cuda-toolkit=13.0.3
-# and then CUDA_HOME=<that env> ./setup.sh. run.sh re-exports the CUDA_HOME recorded here.
+# Optional: a CUDA 13 toolkit lets flashinfer JIT-compile kernels missing from flashinfer-jit-cache. Not required; if
+# CUDA_HOME (or /usr/local/cuda) has nvcc 13 it is recorded and run.sh exports it.
 CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
-nvcc_major=$("$CUDA_HOME/bin/nvcc" --version 2>/dev/null | sed -n 's/.*release \([0-9]*\)\..*/\1/p')
-[[ "$nvcc_major" == 13 ]] || die "need a CUDA 13 toolkit: $CUDA_HOME/bin/nvcc is ${nvcc_major:+CUDA $nvcc_major}${nvcc_major:-missing}. Set CUDA_HOME (see the comment above this check)"
-[[ -f "$CUDA_HOME/include/cuda_runtime.h" ]] || die "$CUDA_HOME/include/cuda_runtime.h missing (conda toolkits: symlink targets/x86_64-linux/include/* into include/)"
-export CUDA_HOME PATH="$CUDA_HOME/bin:$PATH"
-# Compile kernels only for the GPUs on this box (e.g. 80 or 90), not every architecture.
-ARCHS=$(echo "$cc" | tr ' ' '\n' | grep . | tr -d . | sort -u | paste -sd';')
-export NVTE_CUDA_ARCHS="$ARCHS" FLASH_ATTN_CUDA_ARCHS="$ARCHS" TORCH_CUDA_ARCH_LIST="$(echo "$cc" | xargs | tr ' ' ';')"
-say "CUDA toolkit: $CUDA_HOME (nvcc $nvcc_major), building for sm ${ARCHS}"
+nvcc_major=$("$CUDA_HOME/bin/nvcc" --version 2>/dev/null | sed -n 's/.*release \([0-9]*\)\..*/\1/p' || true)
 
 say "code: fork submodules at the pinned commits"
 git submodule update --init --recursive
@@ -43,21 +35,15 @@ say "python env: .venv (CPython 3.12)"
 PY="$ROOT/.venv/bin/python"
 export UV_PYTHON="$PY" VIRTUAL_ENV="$ROOT/.venv"
 uv pip install --index-url https://download.pytorch.org/whl/cu130 "torch==2.11.0" "torchvision==0.26.0" "torchaudio==2.11.0"
-# cuDNN headers for the transformer-engine build come from torch's nvidia-cudnn-cu13 wheel.
-export CUDNN_PATH="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/nvidia/cudnn"
-[[ -f "$CUDNN_PATH/include/cudnn.h" ]] || die "cudnn.h not found under $CUDNN_PATH"
-echo "$CUDA_HOME" > .venv/tailw4_cuda_home
-# Build tools for the --no-build-isolation installs below (vLLM, transformer-engine); same list vLLM pins.
+if [[ "$nvcc_major" == 13 ]]; then echo "$CUDA_HOME" > .venv/tailw4_cuda_home; else rm -f .venv/tailw4_cuda_home; fi
+# Packaging tools the editable vLLM install below needs (no compiler involved: kernels come precompiled).
 uv pip install -r third_party/vllm/requirements/build/cuda.txt
 # vLLM fork: Python-only changes on top of upstream 6bdabbad, so the upstream precompiled kernels for that commit apply.
 VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_COMMIT=6bdabbad5bce747865fd3a249658518a4269cc22 \
   uv pip install --no-build-isolation -e third_party/vllm
 uv pip install -r env/requirements.lock.txt
 uv pip install --extra-index-url https://flashinfer.ai/whl/cu130 "flashinfer-jit-cache==0.6.11.post2"
-# Megatron stack (the reporting trainer): Megatron-Core and mbridge at the commits the paper used.
-uv pip install --no-build-isolation "transformer-engine[pytorch]==2.16.1"
-uv pip install --no-deps "megatron-core @ git+https://github.com/NVIDIA/Megatron-LM.git@ba7b5ebce12af60627a80985792a1449ce45f46c" \
-  "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" "megatron-bridge==0.5.2"
+# Trainer: verl's FSDP2 engine (pure PyTorch). No Megatron / transformer-engine, which would need a source build.
 # No flash-attn package: verl only needs its padding helpers and falls back to a pure-PyTorch copy; vLLM ships its own
 # flash-attention kernels.
 uv pip install --no-deps -e third_party/verl
@@ -79,7 +65,7 @@ for mod, sub in (("vllm", "third_party/vllm"), ("verl", "third_party/verl")):
         bad.append(f"{mod} resolves to {m.__file__}, expected {root / sub}")
 import torch
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpus", torch.cuda.device_count())
-for mod in ("megatron.core", "megatron.bridge", "transformer_engine.pytorch", "math_verify",
+for mod in ("math_verify", "peft", "fla",
             "vllm.model_executor.dual_precision", "verl.experimental.precision_scheduler"):
     try:
         importlib.import_module(mod)

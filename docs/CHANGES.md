@@ -74,7 +74,7 @@ verl 的 online EMA watcher（旁路进程）读这两个文件 → 重算策略
 校准总耗时单独记在 `calib/timing.json`，作为"准备开销"。
 
 ### 3.4 训练（train）
-每个组 × 每个 seed 一次训练，全部走 Megatron：
+每个组 × 每个 seed 一次训练，训练后端是 verl 的 FSDP2（纯 PyTorch，免编译；论文里的数字是 Megatron 跑的，Megatron 支持代码仍在 fork 里，但 release 环境不装）：
 - **Tail-W4（在线更新）**：`verl: recipes/continuous_ema.sh`。先用 watcher 写出第 0 版策略，然后后台起 watcher、前台起训练。每一步：
   1. 训练器等 `policy.json` 的 revision 前进（`trainer_base.py` 的 `_policy_revision_barrier`）；
   2. vLLM 在 rollout 边界重读策略，先 BF16 生成，到策略指定的位置切 INT4；
@@ -117,7 +117,7 @@ RL rollout 里所有请求用同一个 adapter，原版 vLLM 的多 adapter（Pu
 
 ## 5. 训练端为支持新模型做的改动（verl）
 
-和 Tail-W4 方法无关，但跑 Qwen3.5 和 Phi-4-mini 的 Megatron LoRA 必须的：
+和 Tail-W4 方法无关的 Megatron LoRA 支持（论文用；release 默认走 FSDP2，不用这些）：
 - `verl/utils/megatron_peft_utils.py`：Megatron 的 LoRA 层名和 HF / vLLM 层名的对应（Qwen3.5 的 GatedDeltaNet `in_proj` 拆成四个，Phi3 的 fused `qkv_proj` / `gate_up_proj`）。
 - `verl/models/mcore/phi3_bridge.py`：Phi3 的 Megatron-Bridge。
 - 若干小修：Qwen3.5 M-RoPE 的 position_ids、多模态 token 标注的崩溃、权重同步分项计时、显存回收等。

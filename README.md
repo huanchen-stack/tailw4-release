@@ -12,7 +12,7 @@ Single entry point for running **Tail-W4** RL experiments (rollout precision sch
 
 - **Hardware**: Linux machine with NVIDIA **A100 (`sm80`)** or **H100 (`sm90`)** GPUs. Every `--gpus` list passed to a run must contain a **single GPU model** (mixed GPU types are rejected at preflight).
 - **Driver**: NVIDIA driver **>= 580** (required for CUDA 13 / `cu130` wheels).
-- **CUDA toolkit**: CUDA **13.0** `nvcc` + headers (transformer-engine is compiled, and flashinfer JIT-compiles at run time). `setup.sh` uses `$CUDA_HOME` (default `/usr/local/cuda`) and stops if it is not CUDA 13. Without root: `mamba create -n cuda130 -c nvidia -c conda-forge cuda-toolkit=13.0.3`, then `CUDA_HOME=<that env> ./setup.sh`.
+- **No compilation, no root**: `setup.sh` installs only prebuilt wheels (no CUDA toolkit needed). If a CUDA 13 `nvcc` is present (`$CUDA_HOME`, default `/usr/local/cuda`) it is used for optional flashinfer JIT kernels.
 - **Tools**: `git`, [`uv`](https://docs.astral.sh/uv/), and internet access to PyPI, PyTorch, GitHub, and Hugging Face (no root required).
 
 ---
@@ -22,7 +22,7 @@ Single entry point for running **Tail-W4** RL experiments (rollout precision sch
 ```bash
 git clone --recursive <repo-url> && cd tailw4-release
 
-# 1. Build .venv with pinned torch, vLLM/verl forks, and Megatron stack.
+# 1. Build .venv with pinned torch and the vLLM/verl forks (prebuilt wheels only).
 #    Add --with-quant if you will run a config with a uniform_w8 (w8a16) arm.
 ./setup.sh                    # must end with: environment check OK
 
@@ -62,7 +62,7 @@ Re-running `./run.sh run ...` after any interruption automatically skips complet
 | `configs/` | Self-contained YAML definitions — one file per experiment (`smoke`, `accuracy_*`, `efficiency_*`, `ablation_*`). |
 | `setup.sh`, `env/` | Reproducible environment builder (`env/VERSIONS.md`, `env/requirements.lock.txt`). Optional `--with-quant` creates `.venv-quant` (`llmcompressor==0.14.0`) for building W8A16 control checkpoints. |
 | `third_party/vllm` | Pinned vLLM fork (`tailw4-release` branch): dual-precision engine (`vllm/model_executor/dual_precision/`), per-request BF16→W4 switching (`vllm/v1/core/sched/precision_{policy,switch}.py`), shared-adapter LoRA fast path (`vllm/lora/`), and TPOT profiler (`tools/precision_scheduler/`). |
-| `third_party/verl` | Pinned verl fork (`tailw4-release` branch): calibration, policy builder, online EMA updater (`verl/experimental/precision_scheduler/`), Megatron training/eval recipes (`examples/precision_scheduler/`), and GPU wrapper (`scripts/precision_scheduler/env/run_gpu.sh`). |
+| `third_party/verl` | Pinned verl fork (`tailw4-release` branch): calibration, policy builder, online EMA updater (`verl/experimental/precision_scheduler/`), FSDP2 training/eval recipes (`examples/precision_scheduler/`), and GPU wrapper (`scripts/precision_scheduler/env/run_gpu.sh`). |
 | `work/` | Default output root (`$TAILW4_WORK`): prepared datasets, shared step-0 LoRA assets, and per-experiment directories (`work/experiments/<name>/`). |
 
 ---
@@ -92,7 +92,7 @@ Every `./run.sh run <config>` executes up to six stages in dependency order:
 1. **`data`**: Prepares train parquet (GSM8K / Big-Math / Eurus) and held-out eval parquet (GSM8K test / MATH-500 / Big-Math validation / Eurus).
 2. **`assets`**: Builds the shared step-0 LoRA adapter used identically by every arm and seed, a zero LoRA for profiling, and (if any arm uses `low_precision: w8a16`) the W8A16 checkpoint.
 3. **`calibrate`** *(Tail-W4 arms only)*: Measures the decode TPOT heatmap, runs BF16 and tail-W4 calibration rollouts, fits the trainer-cost slope, and builds the initial static policy. Wall-clock preparation time is recorded in `calib/timing.json`.
-4. **`train`**: Runs `arms × seeds` with the Megatron trainer under `run_gpu.sh` (isolated process group, private Ray temp dir, busy-GPU refusal, leftover checks).
+4. **`train`**: Runs `arms × seeds` with the verl FSDP2 trainer under `run_gpu.sh` (isolated process group, private Ray temp dir, busy-GPU refusal, leftover checks).
 5. **`eval`** *(`accuracy` track only)*: Evaluates greedy held-out accuracy at every checkpoint listed under `eval.steps`.
 6. **`manifest`**: Runs post-run protocol verification and writes `work/experiments/<name>/manifest.json`.
 

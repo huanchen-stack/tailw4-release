@@ -185,7 +185,7 @@ class Planner:
         env = {**self.base_env(), **self.model_env(), **self.trainer_env(), "RUN_DIR": str(run), "POLICY": "bf16",
                "SAVE_INITIAL_CHECKPOINT": "1", "EXIT_AFTER_INITIAL_CHECKPOINT": "1", "DATA_DIR": str(self.train_dir)}
         ckpt = run / "checkpoints" / "global_step_0"
-        mg = ckpt / "actor" / "model" / "huggingface" / "adapter"  # Megatron-Bridge writes the PEFT adapter here
+        mg = ckpt / "actor" / "model" / "huggingface" / "adapter"  # Megatron-Bridge layout; FSDP is exported below
         q = shlex.quote
         script = (
             f"bash {q(str(self.p.ps / 'long_run' / 'train_arm.sh'))} && rm -rf {q(str(self.start_adapter))} && "
@@ -309,16 +309,17 @@ class Planner:
         return total // self.exp.gpus_per_run
 
     def dp_overrides(self) -> list[str]:
-        """Data parallel for the static-policy runs (continuous_ema.sh sets the same two keys from DP_SIZE)."""
+        """Data parallel for the static-policy runs (continuous_ema.sh sets the same keys from DP_SIZE)."""
         g = self.exp.gpus_per_run
-        return [f"trainer.n_gpus_per_node={g}", "trainer.balance_batch=True"] if g > 1 else []
+        return [f"trainer.n_gpus_per_node={g}", "trainer.balance_batch=True",
+                f"actor_rollout_ref.actor.fsdp_config.fsdp_size={g}", f"actor_rollout_ref.ref.fsdp_config.fsdp_size={g}"] if g > 1 else []
 
     def trainer_env(self) -> dict[str, str]:
         r, t = self.exp.rollout, self.exp.train
         return {"TRAIN_BATCH_SIZE": str(r.prompts_per_step), "ROLLOUT_N": str(r.n), "RESPONSE_CAP": str(r.response_cap),
                 "PROMPT_CAP": str(r.prompt_cap), "GMEM": str(r.gpu_memory_utilization), "ACTOR_LR": str(t.lr),
                 "USE_KL_LOSS": str(t.kl_loss), "RUN_TIMEOUT": t.timeout, "MAX_ATTEMPTS": "3", "MAX_CKPT_TO_KEEP": "null",
-                "TRAINER": "megatron"}
+                "TRAINER": "fsdp2"}  # FSDP2: plain pip wheels, no compiled extensions
 
     def run_dir(self, arm: ArmCfg, seed: int) -> Path:
         return self.out / "runs" / arm.name / f"seed{seed}"
