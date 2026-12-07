@@ -54,6 +54,8 @@ uv pip install --extra-index-url https://flashinfer.ai/whl/cu130 "flashinfer-jit
 # No flash-attn package: verl only needs its padding helpers and falls back to a pure-PyTorch copy; vLLM ships its own
 # flash-attention kernels.
 uv pip install --no-deps -e third_party/verl
+# verl's trainer imports TransferQueue; the paper env used this commit (not in the lock: it is a git install).
+uv pip install --no-deps "TransferQueue @ git+https://github.com/Ascend/TransferQueue.git@434f8c476b4be24bc087e6e95070e64efcc739f9"
 
 if (( WITH_MEGATRON )); then
   say "Megatron stack (optional engine): transformer-engine 2.16.1, Megatron-Core, Megatron-Bridge"
@@ -64,7 +66,7 @@ if (( WITH_MEGATRON )); then
   # transformer-engine-cu13 2.16.1 needs a newer cuBLAS than torch's pin (13.1); 13.2 is ABI-compatible with torch.
   uv pip install --no-deps "nvidia-cublas==13.2.2.2"
   uv pip install --no-deps "megatron-core @ git+https://github.com/NVIDIA/Megatron-LM.git@ba7b5ebce12af60627a80985792a1449ce45f46c" \
-    "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" "megatron-bridge==0.5.2"
+    "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" "megatron-bridge==0.5.2" "nvidia-modelopt==0.44.0"
 fi
 
 if (( WITH_QUANT )); then
@@ -84,7 +86,7 @@ for mod, sub in (("vllm", "third_party/vllm"), ("verl", "third_party/verl")):
         bad.append(f"{mod} resolves to {m.__file__}, expected {root / sub}")
 import torch
 print("torch", torch.__version__, "cuda", torch.version.cuda, "gpus", torch.cuda.device_count())
-for mod in ("math_verify", "peft", "fla",
+for mod in ("math_verify", "peft", "fla", "transfer_queue",
             "vllm.model_executor.dual_precision", "verl.experimental.precision_scheduler"):
     try:
         importlib.import_module(mod)
