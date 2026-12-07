@@ -54,13 +54,19 @@ def preflight(exp: Experiment, planner: Planner, gpus: list[str], allow_dirty: b
     names = {g["name"] for g in hw}
     if len(names) > 1:
         errors.append(f"mixed GPU types {sorted(names)}: timings would not be comparable; pass --gpus with one type")
+    if exp.train.backend == "megatron":
+        probe = subprocess.run([planner.p.python, "-c", "import transformer_engine.pytorch, megatron.core, megatron.bridge"],
+                               capture_output=True, text=True)
+        if probe.returncode != 0:
+            errors.append("train.backend=megatron but the Megatron stack is not installed: run ./setup.sh --megatron "
+                          f"({probe.stderr.strip().splitlines()[-1] if probe.stderr.strip() else 'import failed'})")
     flagged = [g for g in hw if g["compute_cap"] not in SUPPORTED_CC]
     facts = {"code": code, "gpus": hw, "unsupported_compute_capability": [g["index"] for g in flagged]}
     return facts, errors
 
 
 # ---------------------------------------------------------------------- post-run
-MUST_MATCH = ("model_key", "model_path", "steps", "train_batch_size", "rollout_n", "requests_per_step",
+MUST_MATCH = ("backend", "model_key", "model_path", "steps", "train_batch_size", "rollout_n", "requests_per_step",
               "response_cap", "prompt_cap", "max_model_len", "data_dir", "actor_lr", "use_kl_loss", "lora_rank")
 
 

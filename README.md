@@ -24,6 +24,7 @@ git clone --recursive <repo-url> && cd tailw4-release
 
 # 1. Build .venv with pinned torch and the vLLM/verl forks (prebuilt wheels only).
 #    Add --with-quant if you will run a config with a uniform_w8 (w8a16) arm.
+#    Add --megatron to also install the Megatron engine (paper setting; set `train.backend: megatron` in the config). Default engine is FSDP2.
 ./setup.sh                    # must end with: environment check OK
 
 # 2. Inspect the job DAG and exact commands (dry run; executes nothing).
@@ -60,7 +61,7 @@ Re-running `./run.sh run ...` after any interruption automatically skips complet
 |---|---|
 | `run.sh`, `tailw4/` | Thin Python driver (~800 lines): YAML config validation (`config.py`), job DAG planner (`plan.py`), GPU pool runner with resumable `.done/` markers (`runner.py`), and pre/post-run protocol audits (`protocol.py`). |
 | `configs/` | Self-contained YAML definitions — one file per experiment (`smoke`, `accuracy_*`, `efficiency_*`, `ablation_*`). |
-| `setup.sh`, `env/` | Reproducible environment builder (`env/VERSIONS.md`, `env/requirements.lock.txt`). Optional `--with-quant` creates `.venv-quant` (`llmcompressor==0.14.0`) for building W8A16 control checkpoints. |
+| `setup.sh`, `env/` | Reproducible environment builder (`env/VERSIONS.md`, `env/requirements.lock.txt`). Optional `--with-quant` creates `.venv-quant` (`llmcompressor==0.14.0`) for building W8A16 control checkpoints. Optional `--megatron` adds transformer-engine (our prebuilt wheel in `env/wheels/`), Megatron-Core and Megatron-Bridge for `train.backend: megatron`. |
 | `third_party/vllm` | Pinned vLLM fork (`tailw4-release` branch): dual-precision engine (`vllm/model_executor/dual_precision/`), per-request BF16→W4 switching (`vllm/v1/core/sched/precision_{policy,switch}.py`), shared-adapter LoRA fast path (`vllm/lora/`), and TPOT profiler (`tools/precision_scheduler/`). |
 | `third_party/verl` | Pinned verl fork (`tailw4-release` branch): calibration, policy builder, online EMA updater (`verl/experimental/precision_scheduler/`), FSDP2 training/eval recipes (`examples/precision_scheduler/`), and GPU wrapper (`scripts/precision_scheduler/env/run_gpu.sh`). |
 | `work/` | Default output root (`$TAILW4_WORK`): prepared datasets, shared step-0 LoRA assets, and per-experiment directories (`work/experiments/<name>/`). |

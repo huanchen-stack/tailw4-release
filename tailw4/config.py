@@ -66,6 +66,8 @@ class TrainCfg:
     lr: float = 1e-6
     kl_loss: bool = True
     timeout: str = "96h"
+    # Training engine. fsdp2 (default): plain pip wheels. megatron: the paper's engine; needs ./setup.sh --megatron.
+    backend: str = "fsdp2"
 
 
 @dataclass
@@ -211,6 +213,8 @@ def validate(exp: Experiment) -> None:
         errs.append(f"name {exp.name!r}: use [A-Za-z0-9_-]")
     if exp.track not in TRACKS:
         errs.append(f"track {exp.track!r} not in {TRACKS}")
+    if exp.train.backend not in ("fsdp2", "megatron"):
+        errs.append(f"train.backend {exp.train.backend!r} not in ('fsdp2', 'megatron')")
     if exp.model.key not in MODELS:
         errs.append(f"model {exp.model.key!r} not in {MODELS}")
     if exp.data.train not in DATASETS:

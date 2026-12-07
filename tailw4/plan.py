@@ -311,15 +311,19 @@ class Planner:
     def dp_overrides(self) -> list[str]:
         """Data parallel for the static-policy runs (continuous_ema.sh sets the same keys from DP_SIZE)."""
         g = self.exp.gpus_per_run
-        return [f"trainer.n_gpus_per_node={g}", "trainer.balance_batch=True",
-                f"actor_rollout_ref.actor.fsdp_config.fsdp_size={g}", f"actor_rollout_ref.ref.fsdp_config.fsdp_size={g}"] if g > 1 else []
+        if g == 1:
+            return []
+        out = [f"trainer.n_gpus_per_node={g}", "trainer.balance_batch=True"]
+        if self.exp.train.backend == "fsdp2":
+            out += [f"actor_rollout_ref.actor.fsdp_config.fsdp_size={g}", f"actor_rollout_ref.ref.fsdp_config.fsdp_size={g}"]
+        return out
 
     def trainer_env(self) -> dict[str, str]:
         r, t = self.exp.rollout, self.exp.train
         return {"TRAIN_BATCH_SIZE": str(r.prompts_per_step), "ROLLOUT_N": str(r.n), "RESPONSE_CAP": str(r.response_cap),
                 "PROMPT_CAP": str(r.prompt_cap), "GMEM": str(r.gpu_memory_utilization), "ACTOR_LR": str(t.lr),
                 "USE_KL_LOSS": str(t.kl_loss), "RUN_TIMEOUT": t.timeout, "MAX_ATTEMPTS": "3", "MAX_CKPT_TO_KEEP": "null",
-                "TRAINER": "fsdp2"}  # FSDP2: plain pip wheels, no compiled extensions
+                "TRAINER": t.backend}
 
     def run_dir(self, arm: ArmCfg, seed: int) -> Path:
         return self.out / "runs" / arm.name / f"seed{seed}"
