@@ -65,8 +65,12 @@ if (( WITH_MEGATRON )); then
     env/wheels/transformer_engine_torch-2.16.1-cp312-cp312-linux_x86_64.whl
   # transformer-engine-cu13 2.16.1 needs a newer cuBLAS than torch's pin (13.1); 13.2 is ABI-compatible with torch.
   uv pip install --no-deps "nvidia-cublas==13.2.2.2"
+  # Megatron-Bridge 0.5.2 was never published on PyPI (0.5.1 -> 0.6.0); this r0.5.0 commit is byte-identical to the
+  # 0.5.2 the paper env ran (all 524 source files). Pure Python, no compiling.
   uv pip install --no-deps "megatron-core @ git+https://github.com/NVIDIA/Megatron-LM.git@ba7b5ebce12af60627a80985792a1449ce45f46c" \
-    "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" "megatron-bridge==0.5.2" "nvidia-modelopt==0.44.0"
+    "mbridge @ git+https://github.com/ISEEKYAN/mbridge.git@641a5a01de71080b2200d10e369090e40c9a351c" \
+    "megatron-bridge @ git+https://github.com/NVIDIA-NeMo/Megatron-Bridge.git@6263e8a368f0981db4861b2906d08f5974c642ea" \
+    "nvidia-modelopt==0.44.0"
 fi
 
 if (( WITH_QUANT )); then

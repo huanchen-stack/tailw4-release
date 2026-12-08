@@ -7,7 +7,7 @@
 | vLLM | fork `huanchen-stack/vllm@tailw4-release` on upstream `6bdabbad` (0.22.1rc1.dev23) | Python-only changes; upstream precompiled kernels |
 | verl | fork `huanchen-stack/verl@tailw4-release` (0.10.0.dev) | |
 | Megatron-Core | NVIDIA/Megatron-LM@ba7b5ebc (0.18.0) | reporting trainer |
-| Megatron-Bridge / mbridge | 0.5.2 / ISEEKYAN/mbridge@641a5a01 | LoRA through the bridge |
+| Megatron-Bridge / mbridge | 0.5.2 = NVIDIA-NeMo/Megatron-Bridge@6263e8a3 (not on PyPI) / ISEEKYAN/mbridge@641a5a01 | LoRA through the bridge |
 | Transformer Engine | 2.16.1 | |
 | flash-attn | 2.8.3 | |
 | flashinfer | 0.6.11.post2 (+ jit cache cu130) | |
