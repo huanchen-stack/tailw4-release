@@ -56,7 +56,7 @@ def preflight(exp: Experiment, planner: Planner, gpus: list[str], allow_dirty: b
     if len(names) > 1:
         errors.append(f"mixed GPU types {sorted(names)}: timings would not be comparable; pass --gpus with one type")
     if exp.train.backend == "megatron":
-        probe = subprocess.run([planner.p.python, "-c", "import transformer_engine.pytorch, megatron.core, megatron.bridge"],
+        probe = subprocess.run([planner.p.python, "-c", "import torch, transformer_engine.pytorch, megatron.core, megatron.bridge"],
                                capture_output=True, text=True)
         if probe.returncode != 0:
             errors.append("train.backend=megatron but the Megatron stack is not installed: run ./setup.sh --megatron "
