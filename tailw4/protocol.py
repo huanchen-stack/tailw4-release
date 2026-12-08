@@ -66,6 +66,9 @@ def preflight(exp: Experiment, planner: Planner, gpus: list[str], allow_dirty: b
         errors.append(f"/tmp has only {free_gb:.1f} GB free; Ray needs room for its session files (free up /tmp)")
     flagged = [g for g in hw if g["compute_cap"] not in SUPPORTED_CC]
     facts = {"code": code, "gpus": hw, "unsupported_compute_capability": [g["index"] for g in flagged]}
+    if exp.train.backend == "megatron":
+        # "unfused" = transformer-engine's cuDNN attention unusable on this host (see Planner.base_env)
+        facts["megatron_attention_backend"] = planner.base_env().get("ATTENTION_BACKEND", "auto")
     return facts, errors
 
 

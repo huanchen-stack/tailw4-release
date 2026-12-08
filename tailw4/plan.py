@@ -17,6 +17,8 @@ Layout under <workdir>:
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +59,16 @@ class Paths:
         return self.verl / "examples" / "precision_scheduler"
 
 
+@functools.lru_cache(maxsize=None)
+def system_cudart12() -> bool:
+    """True when a CUDA 12 runtime resolves through the system linker path (e.g. an apt CUDA 12 toolkit in /usr/lib)."""
+    try:
+        ctypes.CDLL("libcudart.so.12")
+        return True
+    except OSError:
+        return False
+
+
 class Planner:
     def __init__(self, exp: Experiment, paths: Paths):
         self.exp, self.p = exp, paths
@@ -78,8 +90,15 @@ class Planner:
     def base_env(self) -> dict[str, str]:
         # TRAINER here, not only in trainer_env: every recipe that builds a trainer (calibration rollouts, slope probe,
         # start adapter, runs) must use the configured engine; the scripts' own default is megatron.
-        return {"PYTHON_BIN": self.p.python, "PYTHONPATH": f"{self.p.vllm}:{self.p.verl}", "VLLM_USE_FLASHINFER_SAMPLER": "0",
-                "TRAINER": self.exp.train.backend}
+        env = {"PYTHON_BIN": self.p.python, "PYTHONPATH": f"{self.p.vllm}:{self.p.verl}", "VLLM_USE_FLASHINFER_SAMPLER": "0",
+               "TRAINER": self.exp.train.backend}
+        if self.exp.train.backend == "megatron" and system_cudart12():
+            # transformer-engine's cuDNN attention dlopens both libcudart.so.12 and .so.13 and refuses to run when both
+            # resolve ("Multiple libcudart libraries found"). Our stack is CUDA 13, so a CUDA 12 runtime on the system
+            # linker path forces Megatron's unfused attention (run_fullstep.sh ATTENTION_BACKEND; Megatron sets the NVTE_*
+            # switches itself). Recorded in the manifest (preflight.megatron_attention_backend).
+            env["ATTENTION_BACKEND"] = "unfused"
+        return env
 
     def model_env(self) -> dict[str, str]:
         env = {"MODEL_KEY": self.exp.model.key}
@@ -189,10 +208,14 @@ class Planner:
                "SAVE_INITIAL_CHECKPOINT": "1", "EXIT_AFTER_INITIAL_CHECKPOINT": "1", "DATA_DIR": str(self.train_dir)}
         ckpt = run / "checkpoints" / "global_step_0"
         mg = ckpt / "actor" / "model" / "huggingface" / "adapter"  # Megatron-Bridge layout; FSDP is exported below
+        mcore = ckpt / "actor" / "model" / "dist_ckpt"
         q = shlex.quote
         script = (
             f"bash {q(str(self.p.ps / 'long_run' / 'train_arm.sh'))} && rm -rf {q(str(self.start_adapter))} && "
-            f"if [ -f {q(str(mg / 'adapter_config.json'))} ]; then cp -r {q(str(mg))} {q(str(self.start_adapter))}; "
+            # Megatron: the PEFT files (vLLM, eval) plus the adapter-only Megatron dist checkpoint next to them, which is what
+            # Megatron-Bridge's model.lora.adapter_path loads; one directory serves both readers.
+            f"if [ -f {q(str(mg / 'adapter_config.json'))} ]; then cp -r {q(str(mg))} {q(str(self.start_adapter))} && "
+            f"cp -r {q(str(mcore))}/. {q(str(self.start_adapter))}/; "
             f"else {shlex.join(self.py(self.p.ps / 'long_run' / 'evaluate_lora_patch.py', 'export-adapter', ckpt, '--out', self.start_adapter))}; fi"
         )
         self.add(Job("assets/start_adapter", "assets", ["bash", "-c", script], env=env, gpus=1, deps=["data/train"]))
