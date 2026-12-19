@@ -387,6 +387,8 @@ class Planner:
                                 "EMA_UPDATE": o.update, "EMA_PRIOR_WEIGHT": str(o.prior_weight), "EMA_RHO": str(o.rho),
                                 "EMA_MAX_STEP_TOKENS": str(o.max_step_tokens),
                                 "EMA_BF16_PROBE_EVERY": str(o.bf16_probe_every),
+                                # a requeued job resumes from the last checkpoint (continuous_ema.sh rewind-run)
+                                "ALLOW_RESUME": "1",
                                 "WATCHER_EXTRA_ARGS": f"--calibration-requests {o.calibration_requests} --prompt-max {e.rollout.prompt_cap}"})
                     slope = (f"DOWNSTREAM_SLOPE=$({shlex.quote(self.p.python)} -c 'import json,sys; print(json.load(open(sys.argv[1]))"
                              f"[\"inline_slope_seconds_per_token\"])' {shlex.quote(str(self.slope_file))})")
