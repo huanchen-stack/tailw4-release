@@ -79,6 +79,7 @@ Re-running `./run.sh run ...` after any interruption automatically skips complet
 | `configs/smoke.yaml` | `accuracy` | `qwen3_5_4b` / GSM8K (96 train, 16 eval) | 1 seed / 2 steps | `bf16`, `uniform_w4`, `tail_w4` | ~1 GPU-hour sanity check; run first on every new machine |
 | `configs/accuracy_qwen35_4b_gsm8k.yaml` | `accuracy` | `qwen3_5_4b` / GSM8K → GSM8K test | 2 seeds / 100 steps | `bf16`, `tail_w4`, `uniform_w4` | Held-out eval at steps 0, 50, 100 |
 | `configs/accuracy_qwen35_9b_bigmath.yaml` | `accuracy` | `qwen3_5_9b` / Big-Math → val split | 2 seeds / 100 steps | `bf16`, `tail_w4`, `uniform_w4` | Harder math at 9B scale; eval at steps 0, 50, 100 |
+| `configs/e2e_qwen35_4b_bigmath.yaml` | `accuracy` | `qwen3_5_4b` / Big-Math hard band → val split | 1 seed / 100 steps | `bf16`, `tail_w4` (+ optional `uniform_w4`) | Recycle main e2e run: LoRA lr 2e-5, token TIS on every arm, Tail-W4 with a BF16 probe rollout every 8 steps; eval at 0/25/50/75/100 |
 | `configs/efficiency_qwen35_4b.yaml` | `efficiency` | `qwen3_5_4b` / GSM8K | 2 seeds / 16 steps | `bf16`, `bf16_plain`, `uniform_w4`, `uniform_w8`, `tail_w4` | Requires `./setup.sh --with-quant` for `uniform_w8` (`w8a16`) |
 | `configs/ablation_policy.yaml` | `efficiency` | `qwen3_5_4b` / GSM8K | 2 seeds / 16 steps | `bf16`, `uniform_w4`, `fixed_k{3000,5000,8000}`, `tail_w4_static`, `tail_w4` | Scheduler vs fixed switch points vs uniform W4; static vs online |
 | `configs/ablation_fastpath.yaml` | `efficiency` | `qwen3_5_4b` / GSM8K | 2 seeds / 16 steps | `bf16_plain`, `bf16`, `tail_w4_nofast`, `tail_w4` | Isolates LoRA fast path vs precision scheduling |
@@ -110,7 +111,8 @@ Every `./run.sh run <config>` executes up to six stages in dependency order:
 | `uniform_w4` | Every decode token runs in low precision (`INT4` by default, or `W8A16` when `low_precision: w8a16` is set). |
 | `fixed_k` | Switches every request from BF16 to W4 at `k` response tokens. |
 | `tail_w4_static` | Calibrated Tail-W4 policy held fixed throughout training. |
-| `tail_w4_online` | **Tail-W4 method**: calibrated policy updated online via EMA after every rollout. |
+| `tail_w4_online` | **Tail-W4 method**: calibrated policy updated online via EMA after every rollout. With `calibration.online.bf16_probe_every: K`, every K-th rollout stays BF16 so the scheduler also sees the uncensored BF16 tail. |
+| `train.rollout_is` | `token` / `sequence` turns on verl rollout correction (TIS, `train.rollout_is_threshold`) for every arm alike. |
 | `fast_path: false` | Arm-level flag disabling the shared-adapter LoRA fast path (used in `ablation_fastpath.yaml`). |
 
 ### Protocol Guarantees (`tailw4/protocol.py`)

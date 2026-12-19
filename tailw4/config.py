@@ -68,6 +68,10 @@ class TrainCfg:
     timeout: str = "96h"
     # Training engine. fsdp2 (default): plain pip wheels. megatron: the paper's engine; needs ./setup.sh --megatron.
     backend: str = "fsdp2"
+    # Rollout correction (verl algorithm.rollout_correction), applied to EVERY arm so the comparison stays fair.
+    # null = off; "token" = token-level truncated IS (TIS); "sequence" = sequence-level IS.
+    rollout_is: str | None = None
+    rollout_is_threshold: float = 2.0
 
 
 @dataclass
@@ -77,6 +81,9 @@ class OnlineCfg:
     rho: float = 0.9
     max_step_tokens: int = 2000
     calibration_requests: int = 256
+    # Every K-th rollout never switches, so the scheduler also observes the uncensored BF16 tail
+    # (what would have happened without quantizing the tail). 0 = off (paper setting).
+    bf16_probe_every: int = 0
 
 
 @dataclass
@@ -258,6 +265,10 @@ def validate(exp: Experiment) -> None:
     c = exp.calibration
     if isinstance(c.downstream_slope, str) and c.downstream_slope != "auto":
         errs.append("calibration.downstream_slope: a float or 'auto'")
+    if exp.train.rollout_is not in (None, "token", "sequence"):
+        errs.append("train.rollout_is: null | token | sequence")
+    if c.online.bf16_probe_every < 0 or c.online.bf16_probe_every == 1:
+        errs.append("calibration.online.bf16_probe_every: 0 (off) or >= 2")
     if c.online.update not in ("clock", "weighted", "ema"):
         errs.append("calibration.online.update: clock | weighted | ema")
     if exp.track == "accuracy":

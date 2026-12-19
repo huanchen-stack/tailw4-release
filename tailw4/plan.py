@@ -334,6 +334,14 @@ class Planner:
             raise ValueError(f"prompts_per_step * n = {total} is not divisible by gpus_per_run = {self.exp.gpus_per_run}")
         return total // self.exp.gpus_per_run
 
+    def algo_overrides(self) -> list[str]:
+        """Hydra overrides shared by every training arm (kept identical across arms for a fair comparison)."""
+        t = self.exp.train
+        if not t.rollout_is:
+            return []
+        return [f"algorithm.rollout_correction.rollout_is={t.rollout_is}",
+                f"algorithm.rollout_correction.rollout_is_threshold={t.rollout_is_threshold}"]
+
     def dp_overrides(self) -> list[str]:
         """Data parallel for the static-policy runs (continuous_ema.sh sets the same keys from DP_SIZE)."""
         g = self.exp.gpus_per_run
@@ -369,6 +377,7 @@ class Planner:
                     env["LORA_FAST_PATH"] = "false"
                 adapter_override = f"actor_rollout_ref.model.lora.adapter_path={self.start_adapter}"
                 dp = self.dp_overrides()
+                extra = self.algo_overrides()
                 if arm.policy == "tail_w4_online":
                     o, c = e.calibration.online, e.calibration
                     env.pop("TRAIN_BATCH_SIZE")
@@ -377,11 +386,13 @@ class Planner:
                                 "W4_CONT_TRACE": str(self.w4_trace), "HEATMAP": str(self.calib / "heatmap" / "heatmap.json"),
                                 "EMA_UPDATE": o.update, "EMA_PRIOR_WEIGHT": str(o.prior_weight), "EMA_RHO": str(o.rho),
                                 "EMA_MAX_STEP_TOKENS": str(o.max_step_tokens),
+                                "EMA_BF16_PROBE_EVERY": str(o.bf16_probe_every),
                                 "WATCHER_EXTRA_ARGS": f"--calibration-requests {o.calibration_requests} --prompt-max {e.rollout.prompt_cap}"})
                     slope = (f"DOWNSTREAM_SLOPE=$({shlex.quote(self.p.python)} -c 'import json,sys; print(json.load(open(sys.argv[1]))"
                              f"[\"inline_slope_seconds_per_token\"])' {shlex.quote(str(self.slope_file))})")
                     cmd = ["bash", "-c", f"export {slope} && exec bash {shlex.quote(str(self.p.ps / 'recipes' / 'continuous_ema.sh'))} "
-                           f"{shlex.quote(adapter_override)} actor_rollout_ref.actor.old_log_prob_calculate_entropy=false"]
+                           f"{shlex.quote(adapter_override)} actor_rollout_ref.actor.old_log_prob_calculate_entropy=false"
+                           + "".join(" " + shlex.quote(x) for x in extra)]
                     deps += ["calibrate/policy"]
                 else:
                     env["POLICY"] = self.policy_spec(arm)
@@ -390,7 +401,7 @@ class Planner:
                         env["INT4_MODEL_PATH"] = self.low_precision_path(arm)
                         if arm.low_precision:
                             deps += ["assets/w8a16"]
-                    cmd = ["bash", str(self.p.ps / "long_run" / "train_arm.sh"), *dp]
+                    cmd = ["bash", str(self.p.ps / "long_run" / "train_arm.sh"), *dp, *extra]
                     if arm.policy == "tail_w4_static":
                         deps += ["calibrate/policy"]
                 self.add(Job(f"train/{arm.name}/seed{seed}", "train", cmd, env=env, gpus=e.gpus_per_run, deps=deps))
