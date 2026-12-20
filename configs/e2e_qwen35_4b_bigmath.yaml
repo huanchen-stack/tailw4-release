@@ -6,6 +6,8 @@
 #  - bf16_probe_every 8: every 8th Tail-W4 rollout stays BF16, so the scheduler sees the uncensored BF16 tail
 #    (the counterfactual "what if we had not quantized the tail"). Its cost is inside the measured step times.
 # Every run also records per-step timing, request traces, rollout-correction mismatch metrics (rollout_corr/*).
+#  - Delta A100s are 40GB: B = 8 prompts x 4 = 32 per GPU (the paper's Table 1 rollout size), vLLM at 35% memory.
+#  - save_every 5 so a preempted / walltime-limited run loses at most 5 steps (both arms resume).
 # Run order: ./run.sh run ... --arms bf16,tail_w4   (uniform_w4 only if budget remains: --arms uniform_w4)
 name: e2e_q4b_bigmath
 track: accuracy
@@ -13,8 +15,8 @@ model: qwen3_5_4b
 data: {train: bigmath, train_rows: 4096, eval: bigmath}
 seeds: [42]
 gpus_per_run: 1
-rollout: {prompts_per_step: 16, n: 4, response_cap: 24576, prompt_cap: 2048}
-train: {steps: 100, save_every: 25, lr: 2.0e-5, rollout_is: token, rollout_is_threshold: 2.0}
+rollout: {prompts_per_step: 8, n: 4, response_cap: 24576, prompt_cap: 2048, gpu_memory_utilization: 0.35}
+train: {steps: 100, save_every: 5, lr: 2.0e-5, rollout_is: token, rollout_is_threshold: 2.0}
 calibration:
   rollout_steps: 8
   batch: 32
