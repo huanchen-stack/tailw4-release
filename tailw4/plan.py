@@ -26,6 +26,9 @@ from pathlib import Path
 from .config import ArmCfg, Experiment
 
 SAME_ENGINE_BF16 = "fixed_k100000000"  # dual-precision engine + LoRA fast path, never switches
+# vLLM memory fraction for calibration jobs that have the GPU to themselves. TPOT does not depend on it, but the largest
+# heatmap cell (batch 32 x 16384) has to fit in KV cache, which it does not at the runs' fraction on a 40GB GPU.
+STANDALONE_GMEM = 0.90
 
 
 @dataclass
@@ -265,7 +268,7 @@ class Planner:
             "--max-lora-rank", self.exp.lora_rank, "--batch-sizes", ",".join(map(str, c.heatmap_batch_sizes)),
             "--seq-lens", ",".join(map(str, c.heatmap_seq_lens)), "--warmup-steps", 2, "--measurement-steps", 9,
             "--measurement-repetitions", 1, "--initial-precision-warmup-steps", 9,
-            "--gpu-memory-utilization", r.gpu_memory_utilization, "--tensor-parallel-size", 1, "--no-plots",
+            "--gpu-memory-utilization", max(r.gpu_memory_utilization, STANDALONE_GMEM), "--tensor-parallel-size", 1, "--no-plots",
             "--output-dir", heat)
         if targets:
             heat_cmd[-2:-2] = ["--lora-target-modules", ",".join(targets)]
@@ -278,6 +281,8 @@ class Planner:
                "MODEL_PATH": self.model_id, "INITIAL_BATCH": str(c.batch), "ROLLOUT_STEPS": str(c.rollout_steps),
                "RESPONSE_CAP": str(r.response_cap), "PROMPT_CAP": str(r.prompt_cap), "DATA_DIR": str(self.train_dir),
                "DATA_FILE": str(self.calib_file), "ROLLOUT_SEED": str(r.seed)}
+        # Path 1 builds the trainer next to vLLM, so it needs the runs' memory split; path 2 is vLLM alone.
+        env.update({**self.memory_env(), "GPU_MEMORY_UTILIZATION": str(max(r.gpu_memory_utilization, STANDALONE_GMEM))})
         env["CUT_QUANTILES"] = ",".join(map(str, c.cut_quantiles))
         self.add(Job("calibrate/tail_w4", "calibrate", ["bash", str(self.p.ps / "recipes" / "calibrate_tail_w4.sh")],
                      env=env, gpus=1, deps=["data/train"], timed=True))
@@ -352,10 +357,17 @@ class Planner:
             out += [f"actor_rollout_ref.actor.fsdp_config.fsdp_size={g}", f"actor_rollout_ref.ref.fsdp_config.fsdp_size={g}"]
         return out
 
+    def memory_env(self) -> dict[str, str]:
+        """GPU memory split between vLLM and the trainer, for every job that runs both on one GPU."""
+        env = {"GMEM": str(self.exp.rollout.gpu_memory_utilization)}
+        if self.exp.train.param_offload:
+            env["ACTOR_PARAM_OFFLOAD"] = "true"
+        return env
+
     def trainer_env(self) -> dict[str, str]:
         r, t = self.exp.rollout, self.exp.train
         return {"TRAIN_BATCH_SIZE": str(r.prompts_per_step), "ROLLOUT_N": str(r.n), "RESPONSE_CAP": str(r.response_cap),
-                "PROMPT_CAP": str(r.prompt_cap), "GMEM": str(r.gpu_memory_utilization), "ACTOR_LR": str(t.lr),
+                "PROMPT_CAP": str(r.prompt_cap), **self.memory_env(), "ACTOR_LR": str(t.lr),
                 "USE_KL_LOSS": str(t.kl_loss), "RUN_TIMEOUT": t.timeout, "MAX_ATTEMPTS": "3", "MAX_CKPT_TO_KEEP": "null",
                 "TRAINER": t.backend}
 

@@ -72,6 +72,9 @@ class TrainCfg:
     # null = off; "token" = token-level truncated IS (TIS); "sequence" = sequence-level IS.
     rollout_is: str | None = None
     rollout_is_threshold: float = 2.0
+    # Keep the trainer's weights in CPU memory during rollouts, so vLLM can use that GPU memory for KV cache. Needed on
+    # 40GB GPUs; costs a CPU<->GPU copy of the model around every trainer phase, the same in every arm.
+    param_offload: bool = False
 
 
 @dataclass
