@@ -1,5 +1,6 @@
 # Recycle main e2e result: one paired long run, BF16 vs Tail-W4 (+ optional uniform W4), same seed/data/start adapter.
-# Answers "does Tail-W4 reach the same held-out accuracy in less wall clock?" (accuracy vs cumulative GPU-hours).
+# Answers "does Tail-W4 end at the same held-out accuracy for less training time?" (final accuracy + total GPU-hours).
+# Single seed by design. All checkpoints are kept, so intermediate steps can still be evaluated later by hand.
 #  - Big-Math hard band (llama8b solve rate 3-25%): GSM8K is saturated for Qwen3.5-4B (reward ~0.86 at step 0).
 #  - LoRA lr 2e-5: the old 1e-6 is a full-FT learning rate; rank-16 LoRA barely moves at 1e-6 within 100 steps.
 #  - Token TIS (threshold 2) on EVERY arm, so BF16 gets the same correction for vLLM/trainer mismatch.
@@ -26,4 +27,4 @@ arms:
   - {name: bf16, policy: bf16}
   - {name: tail_w4, policy: tail_w4_online}
   - {name: uniform_w4, policy: uniform_w4}
-eval: {steps: [0, 25, 50, 75, 100], max_response_tokens: 24576}
+eval: {steps: [0, 100], max_response_tokens: 24576}
