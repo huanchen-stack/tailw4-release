@@ -375,7 +375,10 @@ class Planner:
                 deps = ["assets/start_adapter"]
                 if not arm.fast_path:
                     env["LORA_FAST_PATH"] = "false"
-                adapter_override = f"actor_rollout_ref.model.lora.adapter_path={self.start_adapter}"
+                # Same key choice as long_run/train_arm.sh: FSDP reads model.lora_adapter_path, Megatron-Bridge reads
+                # model.lora.adapter_path. The wrong key is silently ignored and the arm trains from its own random LoRA.
+                adapter_key = "lora.adapter_path" if e.train.backend == "megatron" else "lora_adapter_path"
+                adapter_override = f"actor_rollout_ref.model.{adapter_key}={self.start_adapter}"
                 dp = self.dp_overrides()
                 extra = self.algo_overrides()
                 if arm.policy == "tail_w4_online":
