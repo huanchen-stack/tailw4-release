@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import statistics
 from pathlib import Path
@@ -30,7 +31,7 @@ CALIBRATION_STEPS = 32
 def read(path: Path) -> list[dict]:
     rows = []
     if path.exists():
-        for line in path.read_text(errors="replace").splitlines():
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):  # splitlines() also cuts at characters inside answers
             try:
                 rows.append(json.loads(line))
             except json.JSONDecodeError:  # the last line may still be being written
@@ -73,7 +74,14 @@ def tail_share(run: Path) -> dict:
             "median_switch": statistics.median(points) if points else None, "unresolved_requests": unresolved}
 
 
-def paired(a: dict[int, float], b: dict[int, float]) -> dict:
+def wilson(successes: int, count: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """95% interval, the same formula as the evaluator's."""
+    p, d = successes / count, 1 + z * z / count
+    center, radius = (p + z * z / (2 * count)) / d, z * math.sqrt(p * (1 - p) / count + z * z / (4 * count * count)) / d
+    return center - radius, center + radius
+
+
+def paired(a: dict[tuple, float], b: dict[tuple, float]) -> dict:
     """Accuracy of a minus accuracy of b on the same questions, with a 95% interval over questions."""
     if set(a) != set(b):
         raise SystemExit(f"evaluations cover different questions: {len(set(a) ^ set(b))} do not match")
@@ -155,6 +163,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=100)
+    ap.add_argument("--questions", type=int, default=1024, help="size of the held-out evaluation")
     ap.add_argument("--heatmap-hours", type=float)
     ap.add_argument("--timing-only", action="store_true")
     args = ap.parse_args()
@@ -216,27 +225,35 @@ def main() -> None:
         answers = {}
         for arm in ("start", *ARMS):
             path = args.experiment / "eval" / arm / ("step0" if arm == "start" else f"seed{args.seed}/step{args.steps}")
-            rows, summary = read(path.with_suffix(".jsonl")), path.with_suffix(".summary.json")
-            if not summary.exists():
+            # The driver's done marker overwrites the evaluator's <step>.summary.json, so its accuracy is recomputed from the
+            # answers. The marker appears only after the evaluation finished.
+            if not path.with_suffix(".summary.json").exists():
                 continue
-            s = json.loads(summary.read_text())
-            entry = {"accuracy": s["accuracy"], "low": s["wilson_95_low"], "high": s["wilson_95_high"], "questions": s["requests"],
-                     "mean_answer_tokens": s["mean_response_tokens"]}
-            answers[arm] = {r["row_index"]: r["reward"] for r in rows}
-            if len(answers[arm]) != s["requests"]:
-                raise SystemExit(f"{path}.jsonl has {len(answers[arm])} questions, its summary {s['requests']}")
+            rows = read(path.with_suffix(".jsonl"))
+            answers[arm] = {(r["row_index"], r["source_index"]): r["reward"] for r in rows}
+            if not len(rows) == len(answers[arm]) == args.questions:
+                raise SystemExit(f"{path}.jsonl: {len(rows)} rows, {len(answers[arm])} different questions, expected {args.questions}")
+            right = sum(r["reward"] for r in rows)
+            if any(r["reward"] not in (0, 1) for r in rows):
+                raise SystemExit(f"{path}.jsonl has rewards other than 0 and 1")
+            low, high = wilson(int(right), len(rows))
+            entry = {"accuracy": right / len(rows), "right": int(right), "low": low, "high": high, "questions": len(rows),
+                     "mean_answer_tokens": statistics.fmean(r["response_tokens"] for r in rows),
+                     "unfinished": sum(r["finish_reason"] == "length" for r in rows)}
             if arm == "start":
                 result["start_accuracy"] = entry
             elif arm in result["arms"]:
                 result["arms"][arm]["accuracy"] = entry
-            print(f"\n{'before training' if arm == 'start' else ARMS[arm]}: accuracy {entry['accuracy']:.3f} "
-                  f"({entry['low']:.3f}-{entry['high']:.3f}), {entry['questions']} questions", end="")
+            print(f"\n{'before training' if arm == 'start' else ARMS[arm]}: accuracy {entry['accuracy']:.4f} "
+                  f"({entry['low']:.4f}-{entry['high']:.4f}), {entry['right']} of {entry['questions']} questions, "
+                  f"{entry['mean_answer_tokens']:.0f} tokens per answer, {entry['unfinished']} unfinished", end="")
         print()
         result["paired"] = {}
         for a, b in (("tail_w4", "bf16"), ("uniform_w4", "bf16"), ("tail_w4", "uniform_w4"), *((x, "start") for x in ARMS)):
             if a in answers and b in answers:
                 p = result["paired"][f"{a} - {b}"] = paired(answers[a], answers[b])
-                print(f"{a} - {b}: {p['difference']:+.3f} (95% interval {p['low']:+.3f} to {p['high']:+.3f})")
+                print(f"{a} - {b}: {p['difference']:+.4f} (95% interval {p['low']:+.4f} to {p['high']:+.4f}); right only in the "
+                      f"first {p['only_first_right']}, only in the second {p['only_second_right']}")
     (args.out / "results.json").write_text(json.dumps(result, indent=2) + "\n")
 
     complete = set(steps) == set(ARMS) and all(len(r) == args.steps for r in steps.values())
