@@ -1,0 +1,37 @@
+# Recycle main e2e result: one paired long run, BF16 vs Tail-W4 vs uniform W4 rollouts, same seed/data/start adapter.
+# Answers "does Tail-W4 end at the same held-out accuracy for less training time?" (final accuracy + total GPU-hours).
+# Single seed by design. All checkpoints are kept, so intermediate steps can still be evaluated later by hand.
+#  - Problems and thinking mode were chosen on the untrained BF16 model only (scripts/setup_probe.py, 2026-12-24, before
+#    any arm trained): at most 10% of answers at the cap, mean reward 0.25-0.75, rewards differ within >= 35% of groups.
+#    The first setup (solve rate 2-16/64, thinking on) had 28.5% at the cap: Tail-W4 could hardly ever switch.
+#    Setup b: solve rate 2-16/64, thinking off. Only one of setups a and b is trained.
+#  - The policy never switches before the lowest cut, so the cuts start at the 25% length quantile.
+#  - LoRA lr 2e-5: the old 1e-6 is a full-FT learning rate; rank-16 LoRA barely moves at 1e-6 within 100 steps.
+#  - Token TIS (threshold 2) on EVERY arm, so BF16 gets the same correction for vLLM/trainer mismatch.
+#  - bf16_probe_every 8: every 8th Tail-W4 rollout stays BF16, so the scheduler sees the uncensored BF16 tail
+#    (the counterfactual "what if we had not quantized the tail"). Its cost is inside the measured step times.
+# Every run also records per-step timing, request traces, rollout-correction mismatch metrics (rollout_corr/*).
+#  - 96GB GH200 (DeltaAI): same experiment as e2e2b_qwen35_4b_bigmath.yaml, only the memory split differs. The trainer stays
+#    on the GPU (no param_offload) and vLLM takes 50%: enough KV cache for all 32 requests at the full response cap, so
+#    vLLM never preempts. Needs >= 1728 KV blocks (32 x (3 state blocks + 51 blocks of 528 tokens)); check the vLLM log.
+#  - save_every 5 so a preempted / walltime-limited run loses at most 5 steps (both arms resume).
+# Run order: --only data, --only assets, --only calibrate; then one 1-GPU job per arm: --only train --arms <arm>; then --only eval.
+name: e2e2b_q4b_bigmath_gh200
+track: accuracy
+model: qwen3_5_4b
+data: {train: bigmath, train_rows: 4096, eval: bigmath, solve_rate: [2, 16]}
+seeds: [42]
+gpus_per_run: 1
+rollout: {prompts_per_step: 8, n: 4, response_cap: 24576, prompt_cap: 2048, gpu_memory_utilization: 0.50, thinking: false}
+train: {steps: 100, save_every: 5, lr: 2.0e-5, rollout_is: token, rollout_is_threshold: 2.0, param_offload: false}
+calibration:
+  rollout_steps: 8
+  batch: 32
+  downstream_slope: auto
+  cut_quantiles: [0.25, 0.5, 0.667, 0.8, 0.9]
+  online: {bf16_probe_every: 8}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: tail_w4, policy: tail_w4_online}
+  - {name: uniform_w4, policy: uniform_w4}
+eval: {steps: [0, 100], max_response_tokens: 24576, thinking: false}
