@@ -269,6 +269,9 @@ class Planner:
             "--seq-lens", ",".join(map(str, c.heatmap_seq_lens)), "--warmup-steps", 2, "--measurement-steps", 9,
             "--measurement-repetitions", 1, "--initial-precision-warmup-steps", 9,
             "--gpu-memory-utilization", max(r.gpu_memory_utilization, STANDALONE_GMEM), "--tensor-parallel-size", 1, "--no-plots",
+            # The tool skips cells above 80% of the KV blocks, which on a 40GB GPU drops the largest INT4 cell (82%) and with
+            # it the whole calibration. Its hangs were at 93% and up; at 90% every request still has spare blocks.
+            "--kv-capacity-fraction", 0.9,
             "--output-dir", heat)
         if targets:
             heat_cmd[-2:-2] = ["--lora-target-modules", ",".join(targets)]
