@@ -92,6 +92,10 @@ def paired(a: dict[tuple, float], b: dict[tuple, float]) -> dict:
             "only_first_right": sum(d > 0 for d in diff), "only_second_right": sum(d < 0 for d in diff)}
 
 
+def boot_text(interval: list[float]) -> str:
+    return f"{interval[0]:.3f}-{interval[1]:.3f}"
+
+
 def figure(result: dict, steps: dict, out: Path) -> None:
     import matplotlib
 
@@ -128,7 +132,10 @@ def figure(result: dict, steps: dict, out: Path) -> None:
                      fmt="o", ms=6, color=COLORS[arm], elinewidth=1.5, capsize=3)
         mid.text(x + 0.16, 100 * e["accuracy"], f"{100 * e['accuracy']:.1f}", va="center", color=INK)
     mid.axhline(100 * start["accuracy"], color=INK2, lw=1.2, ls=(0, (6, 4)), zorder=1)
-    mid.text(-0.45, 100 * start["accuracy"], f"before training {100 * start['accuracy']:.1f}", va="bottom", color=INK2, fontsize=7)
+    low, high = mid.get_ylim()
+    low -= 0.16 * (high - low)  # free strip below the error bars, so the label crosses none of them
+    mid.set_ylim(low, high)
+    mid.text(0.5, 0.02, f"- - before training {100 * start['accuracy']:.1f}", transform=mid.transAxes, ha="center", va="bottom", color=INK2, fontsize=7)
     mid.set(xticks=range(len(names)), xticklabels=[ARMS[a].replace(" ", "\n") for a in names], xlim=(-0.5, len(names) - 0.35),
             ylabel="held-out accuracy (%)", title="(b) After 100 steps")
 
@@ -164,6 +171,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=100)
     ap.add_argument("--questions", type=int, default=1024, help="size of the held-out evaluation")
+    ap.add_argument("--first-step", type=int, default=1, help="also print the speedup from this step on (9: the paper's Table 1)")
     ap.add_argument("--heatmap-hours", type=float)
     ap.add_argument("--timing-only", action="store_true")
     args = ap.parse_args()
@@ -202,17 +210,30 @@ def main() -> None:
         print(f"Tail-W4 switched in {t['switched_rollouts']} rollouts, median at {t['median_switch']} tokens"
               + (f"; {t['unresolved_requests']} switched requests not found in the trace" if t["unresolved_requests"] else ""))
 
-    print("\nspeedup over BF16, same steps in both arms")
+    windows = [("all steps", 1), (f"steps {CALIBRATION_STEPS + 1}+", CALIBRATION_STEPS + 1)]
+    if args.first_step > 1:
+        windows.append((f"steps {args.first_step}+", args.first_step))
     result["speedup"] = {}
-    for arm in (a for a in steps if a != "bf16" and "bf16" in steps):
-        for label, low, high in (("all steps", 1, args.steps), (f"steps {CALIBRATION_STEPS + 1}+", CALIBRATION_STEPS + 1, args.steps)):
-            both = [s for s in steps[arm] if s in steps["bf16"] and low <= s <= high]
+    rng = random.Random(0)
+    for base, arm in (("bf16", "tail_w4"), ("bf16", "uniform_w4"), ("uniform_w4", "tail_w4")):
+        if base not in steps or arm not in steps:
+            continue
+        print(f"\nspeedup of {ARMS[arm]} over {ARMS[base]}, same steps in both arms (95% interval over steps)")
+        for label, low in windows:
+            both = [s for s in steps[arm] if s in steps[base] and s >= low]
             if not both:
                 continue
-            ratio = {name: sum(f(steps["bf16"][s]) for s in both) / sum(f(steps[arm][s]) for s in both)
-                     for name, f in (("step", seconds), ("rollout", lambda r: r["timing_s/gen"]))}
-            result["speedup"].setdefault(arm, {})[label] = {**ratio, "steps": len(both)}
-            print(f"{ARMS[arm]:14} {label:10} ({len(both)} steps): step {ratio['step']:.3f}, rollout {ratio['rollout']:.3f}")
+            entry = {"steps": len(both)}
+            for name, f in (("step", seconds), ("rollout", lambda r: r["timing_s/gen"])):
+                pairs = [(f(steps[base][s]), f(steps[arm][s])) for s in both]
+                ratio = lambda ps: sum(a for a, _ in ps) / sum(b for _, b in ps)  # noqa: E731
+                boot = sorted(ratio(rng.choices(pairs, k=len(pairs))) for _ in range(5000))
+                entry[name], entry[f"{name}_interval"] = ratio(pairs), [boot[124], boot[4874]]
+            tokens = [sum(steps[a][s]["response_length/mean"] for s in both) for a in (arm, base)]
+            entry["tokens"] = tokens[0] / tokens[1]
+            result["speedup"].setdefault(arm if base == "bf16" else f"{arm} over {base}", {})[label] = entry
+            print(f"  {label:10} ({len(both)} steps): step {entry['step']:.3f} ({boot_text(entry['step_interval'])}), "
+                  f"rollout {entry['rollout']:.3f} ({boot_text(entry['rollout_interval'])}), tokens {entry['tokens'] - 1:+.1%}")
 
     if "all steps" in result["speedup"].get("tail_w4", {}):
         both = [s for s in steps["tail_w4"] if s in steps["bf16"]]
