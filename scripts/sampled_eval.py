@@ -27,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERL = Path(os.environ.get("TAILW4_VERL", ROOT / "third_party" / "verl")).resolve()
+MODEL = "Qwen/Qwen3.5-4B"
 CHUNK = 256  # questions per generate call; answers are saved after each
 
 
@@ -64,6 +65,8 @@ def cmd_sample(args) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     setup = {"data": str(args.data.resolve()), "rows": args.rows, "n": args.n, "seed": args.seed, "cap": args.cap,
              "thinking": not args.no_thinking, "questions": len(frame)}
+    if args.model != MODEL:
+        setup["model"] = args.model
     record = args.out / "setup.json"
     if record.exists() and json.loads(record.read_text()) != setup:
         raise SystemExit(f"{record} describes other settings; use a new --out")
@@ -110,22 +113,29 @@ def cmd_compare(args) -> None:
         boot = sorted(statistics.fmean(rng.choices(values, k=len(values))) for _ in range(5000))
         return boot[124], boot[4874]
 
-    for path in sorted(args.out.glob("*.jsonl")):
+    paths = {path.stem: path for path in sorted(args.out.glob("*.jsonl"))}
+    for other in args.other:
+        label, _, folder = other.partition("=")
+        there = json.loads((Path(folder) / "setup.json").read_text())
+        if {k: v for k, v in there.items() if k != "model"} != {k: v for k, v in setup.items() if k != "model"}:
+            raise SystemExit(f"{folder} has other questions or sampling settings")
+        paths.update({f"{label}/{path.stem}": path for path in sorted(Path(folder).glob("*.jsonl"))})
+    for name, path in paths.items():
         groups: dict[int, list[dict]] = {}
         for r in read(path):
             groups.setdefault(r["row_index"], []).append(r)
         if len(groups) != setup["questions"] or any(len(g) != setup["n"] for g in groups.values()):
-            print(f"{path.stem}: incomplete ({len(groups)} questions), left out")
+            print(f"{name}: incomplete ({len(groups)} questions), left out")
             continue
         rows = [r for g in groups.values() for r in g]
-        scores[path.stem] = {k: statistics.fmean(r["reward"] for r in g) for k, g in groups.items()}
-        low, high = interval(list(scores[path.stem].values()))
-        info = {"accuracy": statistics.fmean(scores[path.stem].values()), "low": low, "high": high,
+        scores[name] = {k: statistics.fmean(r["reward"] for r in g) for k, g in groups.items()}
+        low, high = interval(list(scores[name].values()))
+        info = {"accuracy": statistics.fmean(scores[name].values()), "low": low, "high": high,
                 "mean_tokens": statistics.fmean(r["tokens"] for r in rows),
                 "unfinished": sum(r["finish_reason"] == "length" for r in rows),
-                "mixed_questions": sum(0 < s < 1 for s in scores[path.stem].values()) / len(groups)}
-        summary["accuracy"][path.stem] = info
-        print(f"{path.stem:14} accuracy {info['accuracy']:.4f} ({low:.4f}-{high:.4f}), {info['mean_tokens']:.0f} tokens per answer, "
+                "mixed_questions": sum(0 < s < 1 for s in scores[name].values()) / len(groups)}
+        summary["accuracy"][name] = info
+        print(f"{name:20} accuracy {info['accuracy']:.4f} ({low:.4f}-{high:.4f}), {info['mean_tokens']:.0f} tokens per answer, "
               f"{info['unfinished']} of {len(rows)} unfinished, {info['mixed_questions']:.1%} of questions with different rewards")
     for pair in args.pair:
         a, _, b = pair.partition(":")
@@ -151,12 +161,13 @@ def main() -> None:
     p.add_argument("--cap", type=int, default=24576)
     p.add_argument("--seed", type=int, default=20261224)
     p.add_argument("--no-thinking", action="store_true")
-    p.add_argument("--model", default="Qwen/Qwen3.5-4B")
+    p.add_argument("--model", default=MODEL, help="weights to sample with; use a separate --out for others, such as the INT4 checkpoint")
     p.add_argument("--max-num-seqs", type=int, default=128)
     p.add_argument("--gpu-memory-utilization", type=float, default=0.80)
     p.set_defaults(func=cmd_sample)
     p = sub.add_parser("compare")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--other", action="append", default=[], metavar="LABEL=OUT", help="add another --out, named LABEL/<name>")
     p.add_argument("--pair", action="append", default=[], metavar="A:B")
     p.set_defaults(func=cmd_compare)
     args = ap.parse_args()

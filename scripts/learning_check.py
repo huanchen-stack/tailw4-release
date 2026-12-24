@@ -64,6 +64,17 @@ def main() -> None:
             if diff:
                 print(f"  {arm:11} steps {low}-{high}: {mean_interval(diff)}, {len(diff)} problems")
 
+    # Tail-W4's BF16 rollouts and its switched ones: a gap only in the switched ones comes from sampling with INT4 weights,
+    # a gap in both from what the arm has learned.
+    switched = {int(r["rollout_index"]) for r in read(args.experiment / "runs" / "tail_w4" / f"seed{args.seed}" / "switch_observations.jsonl")
+                if r.get("event") == "switch_cohort"}
+    if switched and "bf16" in arms and "tail_w4" in arms:
+        for label, chosen in (("with a switch to INT4", switched), ("entirely in BF16", set(arms["tail_w4"]) - switched)):
+            diff = [statistics.fmean(arms["tail_w4"][s][p]) - statistics.fmean(arms["bf16"][s][p])
+                    for s in sorted(chosen) if s in arms["tail_w4"] and s in arms["bf16"] for p in arms["tail_w4"][s] if p in arms["bf16"][s]]
+            if diff:
+                print(f"  tail_w4 rollouts {label}: {mean_interval(diff)}, {len(diff)} problems")
+
     start = {r["row_index"]: r for r in read(args.experiment / "eval" / "start" / "step0.jsonl")}
     for arm in ARMS:
         end = {r["row_index"]: r for r in read(args.experiment / "eval" / arm / f"seed{args.seed}" / f"step{args.steps}.jsonl")}
