@@ -151,9 +151,9 @@ class Planner:
 
     @property
     def calib_file(self) -> Path:
-        # Calibration prompts: the bigmath build has its own disjoint calibration split; otherwise the first
-        # rollout_steps * batch training prompts (as in the paper and the rebuttal).
-        return self.train_dir / ("calibration.parquet" if self.exp.data.train == "bigmath" else "train.parquet")
+        # Calibration prompts: the first rollout_steps * batch training prompts (as in the paper and the rebuttal). Only
+        # their answer lengths are used. The bigmath build's calibration.parquet is not used.
+        return self.train_dir / "train.parquet"
 
     def plan_data(self) -> None:
         d, data = self.exp.data, self.p.ps / "data"
