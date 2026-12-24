@@ -46,6 +46,8 @@ class DataCfg:
     eval_rows: int = 0  # 0 = the whole held-out set
     train_parquet: str | None = None  # when train == parquet
     eval_parquet: str | None = None  # when eval == parquet
+    # bigmath: range of llama8b_solve_rate in 1/64 units, both ends included (null = 2..16, the hard band)
+    solve_rate: list[int] | None = None
     eurus_eval_start: int = 100000  # eurus held-out rows start here (train rows start at 0)
 
 
@@ -57,6 +59,7 @@ class RolloutCfg:
     prompt_cap: int = 2048
     seed: int = 42
     gpu_memory_utilization: float = 0.5
+    thinking: bool | None = None  # the chat template's enable_thinking, for rollouts and calibration (null = model overlay)
 
 
 @dataclass
@@ -237,6 +240,14 @@ def validate(exp: Experiment) -> None:
         errs.append("data.eval=parquet needs data.eval_parquet")
     if exp.data.eval == "bigmath" and exp.data.train != "bigmath":
         errs.append("data.eval=bigmath is the validation split of the bigmath build: needs data.train=bigmath")
+    if exp.data.solve_rate is not None:
+        sr = exp.data.solve_rate
+        if exp.data.train != "bigmath":
+            errs.append("data.solve_rate needs data.train=bigmath")
+        if len(sr) != 2 or not all(isinstance(x, int) for x in sr) or not 0 <= sr[0] <= sr[1] <= 64:
+            errs.append(f"data.solve_rate {sr}: give [low, high] in 1/64 units")
+    if exp.rollout.thinking is not None and exp.eval.steps and exp.rollout.thinking != exp.eval.thinking:
+        errs.append(f"rollout.thinking={exp.rollout.thinking} but eval.thinking={exp.eval.thinking}: evaluate the mode that was trained")
     if exp.data.train == "math500":
         errs.append("data.train=math500 would train on a test set")
     names = [a.name for a in exp.arms]

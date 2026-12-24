@@ -109,6 +109,8 @@ class Planner:
             env["MODEL_PATH"] = self.exp.model.path
         if self.exp.model.int4_path:
             env["INT4_MODEL_PATH"] = self.exp.model.int4_path
+        if self.exp.rollout.thinking is not None:
+            env["ENABLE_THINKING"] = str(self.exp.rollout.thinking).lower()
         return env
 
     @property
@@ -140,7 +142,8 @@ class Planner:
     @property
     def train_dir(self) -> Path:
         d = self.exp.data
-        return self.p.work / "data" / (f"{d.train}_{d.train_rows}" if d.train != "parquet" else f"parquet_{self.exp.name}")
+        band = "" if d.solve_rate is None else "_sr{}-{}".format(*d.solve_rate)
+        return self.p.work / "data" / (f"{d.train}_{d.train_rows}{band}" if d.train != "parquet" else f"parquet_{self.exp.name}")
 
     @property
     def eval_file(self) -> Path:
@@ -166,8 +169,9 @@ class Planner:
         elif d.train == "bigmath":
             fetch = ("from huggingface_hub import snapshot_download; snapshot_download('open-r1/Big-Math-RL-Verified-Processed', "
                      "repo_type='dataset', revision='c79efbb6d3b75e3a2bcc27a5c569119918132345', allow_patterns=['level_3_4_5/*'])")
+            band = [] if d.solve_rate is None else ["--min-solve-rate", d.solve_rate[0] / 64, "--max-solve-rate", d.solve_rate[1] / 64]
             cmd = ["bash", "-c", shlex.join(self.py("-c", fetch)) + " && " +
-                   shlex.join(self.py(data / "prepare_bigmath.py", "splits", "--output-dir", out, "--train-size", d.train_rows))]
+                   shlex.join(self.py(data / "prepare_bigmath.py", "splits", "--output-dir", out, "--train-size", d.train_rows, *band))]
         elif d.train == "eurus":
             # train.parquet = rows [0, train_rows); test.parquet = 32 rows right after (only so the recipe's val file exists)
             cmd = ["bash", "-c", " && ".join([
