@@ -14,6 +14,7 @@ under the same load.
 from __future__ import annotations
 
 import argparse
+import itertools
 import statistics
 from pathlib import Path
 
@@ -50,6 +51,11 @@ def evaluation(args) -> None:
               f"right answers {statistics.fmean(r['tokens'] for r in rows if r['reward'] > 0):.0f}, "
               f"wrong {statistics.fmean(r['tokens'] for r in rows if r['reward'] <= 0):.0f}, tokens spent per right answer {sum(lengths) / right:.0f}")
     base, others = names[0], names[1:]
+    tokens = {name: {q: statistics.fmean(r["tokens"] for r in g) for q, g in answers[name].items()} for name in names}
+    print("\ndifference in tokens per answer, in percent of the second one's mean (95% interval)")
+    for a, b in itertools.combinations(reversed(names), 2):
+        d, mean = paired(tokens[a], tokens[b]), statistics.fmean(tokens[b].values())
+        print(f"  {a} - {b}: {d['difference'] / mean:+.1%} ({d['low'] / mean:+.1%} to {d['high'] / mean:+.1%})")
     print(f"\naccuracy within L tokens, and the difference to {base} (95% interval)")
     for limit in LIMITS:
         s = {name: score(name, limit) for name in names}
