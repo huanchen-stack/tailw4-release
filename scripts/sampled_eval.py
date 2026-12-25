@@ -104,9 +104,11 @@ def cmd_sample(args) -> None:
 
 def cmd_compare(args) -> None:
     setup = json.loads((args.out / "setup.json").read_text())
-    print(f"{setup['questions']} questions, {setup['n']} answers each, rows {setup['rows'] or 'all'} of {setup['data']}")
+    skip = {int(x) for x in args.skip_rows.split(",")} if args.skip_rows else set()
+    print(f"{setup['questions'] - len(skip)} questions, {setup['n']} answers each, rows {setup['rows'] or 'all'} of {setup['data']}"
+          + (f", without rows {sorted(skip)}" if skip else ""))
     scores: dict[str, dict[int, float]] = {}
-    summary: dict = {"setup": setup, "accuracy": {}, "pairs": {}}
+    summary: dict = {"setup": setup, "skipped_rows": sorted(skip), "accuracy": {}, "pairs": {}}
     rng = random.Random(0)
 
     def interval(values: list[float]) -> tuple[float, float]:
@@ -127,6 +129,9 @@ def cmd_compare(args) -> None:
         if len(groups) != setup["questions"] or any(len(g) != setup["n"] for g in groups.values()):
             print(f"{name}: incomplete ({len(groups)} questions), left out")
             continue
+        if not skip <= groups.keys():
+            raise SystemExit(f"--skip-rows: not in {name}: {sorted(skip - groups.keys())}")
+        groups = {k: g for k, g in groups.items() if k not in skip}
         rows = [r for g in groups.values() for r in g]
         scores[name] = {k: statistics.fmean(r["reward"] for r in g) for k, g in groups.items()}
         low, high = interval(list(scores[name].values()))
@@ -146,7 +151,7 @@ def cmd_compare(args) -> None:
         low, high = interval(diff)
         summary["pairs"][f"{a} - {b}"] = {"difference": statistics.fmean(diff), "low": low, "high": high}
         print(f"{a} - {b}: {statistics.fmean(diff):+.4f} (95% interval {low:+.4f} to {high:+.4f})")
-    (args.out / "comparison.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (args.out / ("comparison_skipped_rows.json" if skip else "comparison.json")).write_text(json.dumps(summary, indent=2) + "\n")
 
 
 def main() -> None:
@@ -169,6 +174,7 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--other", action="append", default=[], metavar="LABEL=OUT", help="add another --out, named LABEL/<name>")
     p.add_argument("--pair", action="append", default=[], metavar="A:B")
+    p.add_argument("--skip-rows", metavar="I,J", help="leave these row_index values out of every checkpoint, such as near-copies of training questions")
     p.set_defaults(func=cmd_compare)
     args = ap.parse_args()
     args.func(args)
