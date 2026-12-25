@@ -139,9 +139,13 @@ def cmd_compare(args) -> None:
                 "mean_tokens": statistics.fmean(r["tokens"] for r in rows),
                 "unfinished": sum(r["finish_reason"] == "length" for r in rows),
                 "mixed_questions": sum(0 < s < 1 for s in scores[name].values()) / len(groups)}
+        # a gain can come from new questions solved (fewer with 0 right) or from answering known ones more reliably (more with n right)
+        right = [round(s * setup["n"]) for s in scores[name].values()]
+        info["questions_by_right_answers"] = [right.count(k) / len(right) for k in range(setup["n"] + 1)]
         summary["accuracy"][name] = info
         print(f"{name:20} accuracy {info['accuracy']:.4f} ({low:.4f}-{high:.4f}), {info['mean_tokens']:.0f} tokens per answer, "
               f"{info['unfinished']} of {len(rows)} unfinished, {info['mixed_questions']:.1%} of questions with different rewards")
+        print(f"{'':20} questions with 0..{setup['n']} right answers: " + " ".join(f"{x:.1%}" for x in info["questions_by_right_answers"]))
     for pair in args.pair:
         a, _, b = pair.partition(":")
         if a not in scores or b not in scores:
