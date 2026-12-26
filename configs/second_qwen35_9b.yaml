@@ -1,0 +1,21 @@
+# Second model if Phi-4-mini fits none of the puzzle levels: Qwen3.5-9B, thinking off, on the Big-Math problems of the main run or,
+# if those fail their check, on Knights-and-Knaves. 96GB GH200 only. scripts/second_model.sh fills in the data paths.
+name: e2e7_q9b_second
+track: accuracy
+model: {key: qwen3_5_9b}
+data: {train: parquet, eval: parquet, train_rows: 4096, train_parquet: SET_ME, eval_parquet: SET_ME}
+seeds: [42]
+gpus_per_run: 1
+rollout: {prompts_per_step: 8, n: 4, response_cap: 24576, prompt_cap: 2048, gpu_memory_utilization: 0.50, thinking: false}
+train: {steps: 200, save_every: 25, lr: 1.0e-4, rollout_is: token, rollout_is_threshold: 2.0, param_offload: false}
+calibration:
+  rollout_steps: 8
+  batch: 32
+  downstream_slope: 0.00063
+  cut_quantiles: [0.5, 0.667, 0.75, 0.8, 0.833]
+  online: {bf16_probe_every: 8}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: tail_w4, policy: tail_w4_online}
+  - {name: uniform_w4, policy: uniform_w4}
+eval: {steps: [0, 200], max_response_tokens: 24576, thinking: false}

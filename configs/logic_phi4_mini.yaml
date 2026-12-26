@@ -1,0 +1,24 @@
+# Second model: Phi-4-mini-reasoning on Knights-and-Knaves, three arms, same settings as logic_qwen35_4b.yaml except the cap
+# (12,288) and the training cost per token. Memory split for a 96GB GH200; on a 40GB A100 set
+# rollout.gpu_memory_utilization=0.70 and train.param_offload=true. scripts/second_model.sh fills in the paths and explains the
+# choice of model and puzzles. Never run --only eval (see logic_qwen35_4b.yaml).
+name: e2e6_phi4mini_logic
+track: accuracy
+model: {key: phi4_mini_reasoning, path: SET_ME, int4_path: SET_ME}
+data: {train: parquet, eval: parquet, train_rows: 4096, train_parquet: SET_ME, eval_parquet: SET_ME}
+seeds: [42]
+gpus_per_run: 1
+rollout: {prompts_per_step: 8, n: 4, response_cap: 12288, prompt_cap: 2048, gpu_memory_utilization: 0.50}
+train: {steps: 200, save_every: 25, lr: 1.0e-4, rollout_is: token, rollout_is_threshold: 2.0, param_offload: false}
+calibration:
+  rollout_steps: 8
+  batch: 32
+  downstream_slope: 0.0004
+  cut_quantiles: [0.5, 0.667, 0.75, 0.8, 0.833]
+  heatmap_seq_lens: [1024, 2048, 3072, 4096, 5120, 6144, 7168, 8192]
+  online: {bf16_probe_every: 8}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: tail_w4, policy: tail_w4_online}
+  - {name: uniform_w4, policy: uniform_w4}
+eval: {steps: [0, 200], max_response_tokens: 12288}
