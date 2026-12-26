@@ -1,0 +1,28 @@
+# Second training dataset: Knights-and-Knaves logic puzzles, three arms, same model and settings as the main Big-Math run
+# (lr 1e-4, 200 steps, thinking off, 8 prompts x 4 answers, cap 24,576, rank 16, token TIS). Differences on purpose:
+#  - calibration as in the submission: cuts at BF16 alive fractions 1/2..1/6, 64 continuations per cut (export
+#    CONTINUATIONS_PER_CUT=64), so the earliest switch is the median length; training cost per token fixed at the value
+#    measured on the Big-Math runs.
+#  - never run --only eval: the greedy evaluator doesn't know this reward. Accuracy comes from scripts/sampled_eval.py
+#    (eval.steps only has to be non-empty for the config check). So run the stages one by one with --only.
+# Run with the frozen code (59548ca) after `export REWARD_FN=<recycle-analysis>/scripts/logic_rewards.py`. Which puzzle sizes
+# (p3-7, p4-8, p5-9 or p6-10) is decided by the untrained model, rules in the run spec; set data.*_parquet to absolute paths.
+name: e2e5_q4b_logic
+track: accuracy
+model: qwen3_5_4b
+data: {train: parquet, eval: parquet, train_rows: 4096, train_parquet: SET_ME, eval_parquet: SET_ME}
+seeds: [42]
+gpus_per_run: 1
+rollout: {prompts_per_step: 8, n: 4, response_cap: 24576, prompt_cap: 2048, gpu_memory_utilization: 0.70, thinking: false}
+train: {steps: 200, save_every: 25, lr: 1.0e-4, rollout_is: token, rollout_is_threshold: 2.0, param_offload: true}
+calibration:
+  rollout_steps: 8
+  batch: 32
+  downstream_slope: 0.00045
+  cut_quantiles: [0.5, 0.667, 0.75, 0.8, 0.833]
+  online: {bf16_probe_every: 8}
+arms:
+  - {name: bf16, policy: bf16}
+  - {name: tail_w4, policy: tail_w4_online}
+  - {name: uniform_w4, policy: uniform_w4}
+eval: {steps: [0, 200], max_response_tokens: 24576, thinking: false}

@@ -5,7 +5,7 @@ The main evaluation is greedy. Greedy answers can run into repetition loops that
 so this measures what GRPO optimizes: the expected reward of a sampled answer. Same prompts, reward, cap and BF16 weights.
 
   sample   writes OUT/<name>.jsonl, one row per answer, for every --adapter NAME=PATH (a PEFT directory or a verl
-           checkpoint global_step_K). An interrupted run continues where it stopped.
+           checkpoint global_step_K; "none" = the plain model). An interrupted run continues where it stopped.
   compare  accuracy per checkpoint and paired differences between checkpoints; intervals resample questions. CPU only.
 
     $PY scripts/sampled_eval.py sample --data train.parquet --rows 3072:4096 --no-thinking --out OUT \\
@@ -60,12 +60,15 @@ def cmd_sample(args) -> None:
     spec.loader.exec_module(ev)
     sys.path.insert(0, str(VERL))  # the math check imports verl
     rewards = ev.load_rewards()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import logic_rewards
+
     adapters = {}
     for item in args.adapter:
         name, sep, path = item.partition("=")
         if not sep or not name or name in adapters:
             raise SystemExit(f"--adapter needs a new NAME=PATH, got {item!r}")
-        adapters[name] = ev.resolve_adapter(Path(path))
+        adapters[name] = None if path == "none" else ev.resolve_adapter(Path(path))
     first, last = (int(x) for x in args.rows.split(":")) if args.rows else (0, None)
     frame = pd.read_parquet(args.data).iloc[first:last]
     args.out.mkdir(parents=True, exist_ok=True)
@@ -98,12 +101,15 @@ def cmd_sample(args) -> None:
             part = todo[at: at + args.chunk]
             # per question, so every checkpoint gets the same random numbers; vLLM adds 0..n-1 for the n answers
             params = [SamplingParams(n=args.n, temperature=1.0, top_p=1.0, max_tokens=args.cap, seed=args.seed + args.n * i) for i in part]
-            outputs = llm.generate([prompts[i] for i in part], params, lora_request=LoRARequest(name, number, str(adapter)))
+            lora = LoRARequest(name, number, str(adapter)) if adapter else None
+            outputs = llm.generate([prompts[i] for i in part], params, lora_request=lora)
             with path.open("a", encoding="utf-8") as stream:
                 for i, output in zip(part, outputs, strict=True):
                     for answer in output.outputs:
                         if sources[i] == "choice_letter":
                             score = {"accuracy": answer.finish_reason == "stop" and boxed_letter(answer.text) == golds[i]}
+                        elif sources[i] == logic_rewards.SOURCE:
+                            score = logic_rewards.compute_score(sources[i], answer.text, golds[i])
                         else:
                             score = rewards.compute_score(sources[i], answer.text, golds[i])
                         stream.write(json.dumps({"row_index": first + i, "reward": float(score["accuracy"]), "tokens": len(answer.token_ids),

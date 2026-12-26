@@ -1,0 +1,23 @@
+{
+  "generator": "reasoning-gym 0.1.25",
+  "people": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "system_prompt": "Solve the following logic puzzle step by step. Enclose the reasoning in <think>...</think> and the final answer in <answer>...</answer>.",
+  "files": {
+    "validation": {
+      "rows": 1024,
+      "sha256": "8ef29a415a6f7d74258b2a3ec4fa63dcd55b9e02cc9346a75ac8081e244403fa",
+      "skipped_repeats": 0
+    },
+    "train": {
+      "rows": 4096,
+      "sha256": "85b49e53c81c1fb22bc8ade3f0b7fe8f29cb20d2d9ced050891af6b11b6e8353",
+      "skipped_repeats": 4
+    }
+  }
+}
