@@ -4,6 +4,7 @@
 #   second_model.sh check       one GPU, about 3-5 hours; walks the list below, stops at the first model that passes every check
 #   second_model.sh arm ARM     train one arm (bf16 | tail_w4 | uniform_w4) of the chosen setup; resumes from its last checkpoint
 #   second_model.sh eval NAME   sampled accuracy of start | bf16 | tail_w4 | uniform_w4 on the 1,024 held-out problems
+#   second_model.sh compare     accuracies and paired differences once the evals are done, CPU only
 #
 # The list was fixed on 2026-12-26, after Phi-4-mini-reasoning had failed the checks on Big-Math (solve rate 2-16/64: 13.3% of
 # answers cut off, 25.0% of questions with different rewards; 17-32/64: mean reward 0.844, 9.4%) and before anything below ran:
@@ -128,8 +129,12 @@ case "${1:-}" in
       bf16 | tail_w4 | uniform_w4) adapter="$EXP/runs/$2/seed42/checkpoints/global_step_200" ;;
       *) die "eval start | bf16 | tail_w4 | uniform_w4" ;;
     esac
-    # one folder per model, so they can run at the same time; join them with sampled_eval.py compare --other
+    # one file per checkpoint, so these can run at the same time
     "$PY" "$HERE/sampled_eval.py" sample --data "$DATA/validation.parquet" --n 4 --chunk 60 --cap "$CAP" $THINK --model "$BASE" \
-      --adapter "$2=$adapter" --out "$EXP/sampled/$2" ;;
-  *) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 2 ;;
+      --adapter "$2=$adapter" --out "$EXP/sampled" ;;
+  compare)
+    load_choice
+    skip=(); [[ $P == bigmath ]] && skip=(--skip-rows 108,197,425)  # near-copies of training questions
+    "$PY" "$HERE/sampled_eval.py" compare --out "$EXP/sampled" "${skip[@]}" --pair bf16:start --pair tail_w4:bf16 --pair uniform_w4:bf16 ;;
+  *) sed -n '2,23p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac
