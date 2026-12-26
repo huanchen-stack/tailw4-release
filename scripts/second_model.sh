@@ -136,5 +136,5 @@ case "${1:-}" in
     load_choice
     skip=(); [[ $P == bigmath ]] && skip=(--skip-rows 108,197,425)  # near-copies of training questions
     "$PY" "$HERE/sampled_eval.py" compare --out "$EXP/sampled" "${skip[@]}" --pair bf16:start --pair tail_w4:bf16 --pair uniform_w4:bf16 ;;
-  *) sed -n '2,23p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac
