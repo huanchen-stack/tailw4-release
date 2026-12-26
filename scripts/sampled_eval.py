@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import statistics
 import sys
 import time
@@ -28,7 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VERL = Path(os.environ.get("TAILW4_VERL", ROOT / "third_party" / "verl")).resolve()
 MODEL = "Qwen/Qwen3.5-4B"
-CHUNK = 256  # questions per generate call; answers are saved after each
 
 
 def read(path: Path) -> list[dict]:
@@ -40,6 +40,12 @@ def read(path: Path) -> list[dict]:
             except json.JSONDecodeError:  # empty, or cut off by a kill
                 pass
     return rows
+
+
+def boxed_letter(text: str) -> str | None:
+    """The option letter in the last \\boxed{}, for multiple-choice questions."""
+    found = re.findall(r"\\boxed\{\s*(?:\\(?:text|textbf|mathrm|mathbf)\{)?\s*\(?([A-J])\b", text)
+    return found[-1] if found else None
 
 
 def cmd_sample(args) -> None:
@@ -88,15 +94,18 @@ def cmd_sample(args) -> None:
         path.write_text("".join(json.dumps(r) + "\n" for r in rows if counts[r["row_index"]] == args.n), encoding="utf-8")
         todo = [i for i in range(len(frame)) if counts.get(first + i, 0) != args.n]
         started = time.time()
-        for at in range(0, len(todo), CHUNK):
-            part = todo[at: at + CHUNK]
+        for at in range(0, len(todo), args.chunk):
+            part = todo[at: at + args.chunk]
             # per question, so every checkpoint gets the same random numbers; vLLM adds 0..n-1 for the n answers
             params = [SamplingParams(n=args.n, temperature=1.0, top_p=1.0, max_tokens=args.cap, seed=args.seed + args.n * i) for i in part]
             outputs = llm.generate([prompts[i] for i in part], params, lora_request=LoRARequest(name, number, str(adapter)))
             with path.open("a", encoding="utf-8") as stream:
                 for i, output in zip(part, outputs, strict=True):
                     for answer in output.outputs:
-                        score = rewards.compute_score(sources[i], answer.text, golds[i])
+                        if sources[i] == "choice_letter":
+                            score = {"accuracy": answer.finish_reason == "stop" and boxed_letter(answer.text) == golds[i]}
+                        else:
+                            score = rewards.compute_score(sources[i], answer.text, golds[i])
                         stream.write(json.dumps({"row_index": first + i, "reward": float(score["accuracy"]), "tokens": len(answer.token_ids),
                                                  "finish_reason": answer.finish_reason, "answer": answer.text}) + "\n")
             print(f"{name}: {at + len(part)}/{len(todo)} questions, {(time.time() - started) / 60:.1f} min", flush=True)
@@ -170,6 +179,7 @@ def main() -> None:
     p.add_argument("--cap", type=int, default=24576)
     p.add_argument("--seed", type=int, default=20261224)
     p.add_argument("--no-thinking", action="store_true")
+    p.add_argument("--chunk", type=int, default=256, help="questions per save; smaller loses less when a job ends")
     p.add_argument("--model", default=MODEL, help="weights to sample with; use a separate --out for others, such as the INT4 checkpoint")
     p.add_argument("--max-num-seqs", type=int, default=128)
     p.add_argument("--gpu-memory-utilization", type=float, default=0.80)
